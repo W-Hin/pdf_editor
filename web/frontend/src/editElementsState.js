@@ -1,0 +1,137 @@
+// Pure state transitions for Edit PDF elements. No React, no DOM.
+import { LINE_SPACINGS, derivedHeightFraction } from "./textLayout";
+
+export const NEW_TEXT_DEFAULT_WIDTH = 0.25;
+
+export const NEW_TEXT_DEFAULTS = {
+  family: "helvetica",
+  bold: false,
+  italic: false,
+  underline: false,
+  size: 14,
+  color: "#1f2937",
+  align: "left",
+  line_spacing: 1.0,
+  border_color: null,
+  border_width: 1.0,
+  background_color: null,
+};
+
+export const PASTE_OFFSET = 0.03;
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Paste TRANSLATES the element by `offset`. Every type therefore shifts all of
+// its coordinates on an axis by the SAME amount, shrunk to whatever room is
+// actually left on the page. Clamping each coordinate independently against a
+// fixed bound distorts the element near an edge instead of moving it — and for
+// a highlight (whose "right"/"bottom" are insets from the FAR edges) shifting
+// only "left"/"top" shrinks the box, which for a near-minimum highlight goes
+// negative and fails the Run.
+export function shiftForPaste(el, offset = PASTE_OFFSET) {
+  const shift = (remaining) => Math.max(0, Math.min(offset, remaining));
+  const base = { ...el };
+  if ("x0" in base) {
+    const dx = shift(1 - Math.max(base.x0, base.x1));
+    const dy = shift(1 - Math.max(base.y0, base.y1));
+    base.x0 += dx;
+    base.x1 += dx;
+    base.y0 += dy;
+    base.y1 += dy;
+  } else if ("left" in base) {
+    // "right"/"bottom" are exactly the space remaining on those edges.
+    const dx = shift(base.right);
+    const dy = shift(base.bottom);
+    base.left += dx;
+    base.right -= dx;
+    base.top += dy;
+    base.bottom -= dy;
+  } else if ("x" in base) {
+    const dx = shift(1 - (base.x + base.width));
+    const dy = shift(1 - (base.y + base.height));
+    base.x += dx;
+    base.y += dy;
+  } else if ("points" in base) {
+    const dx = shift(1 - Math.max(...base.points.map((p) => p.x)));
+    const dy = shift(1 - Math.max(...base.points.map((p) => p.y)));
+    base.points = base.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  }
+  return base;
+}
+
+export function placeNewText(elements, { id, page, point, style }, pageSizes) {
+  const size = pageSizes?.[page];
+  if (!size) return elements;
+  const el = {
+    id,
+    type: "new_text",
+    page,
+    ...NEW_TEXT_DEFAULTS,
+    ...style,
+    text: "",
+    width: NEW_TEXT_DEFAULT_WIDTH,
+    x: 0,
+    y: 0,
+    height: 0,
+  };
+  el.height = derivedHeightFraction(el, size);
+  el.x = clamp(point.x - el.width / 2, 0, Math.max(0, 1 - el.width));
+  el.y = clamp(point.y - el.height / 2, 0, Math.max(0, 1 - el.height));
+  return [...elements, el];
+}
+
+export function patchElement(elements, id, patch, pageSizes) {
+  return elements.map((el) => {
+    if (el.id !== id) return el;
+    if (el.type !== "new_text") return { ...el, ...patch };
+    const clean = { ...patch };
+    if ("size" in clean) {
+      const s = clean.size;
+      if (typeof s !== "number" || !Number.isFinite(s) || s <= 0) delete clean.size;
+    }
+    if ("line_spacing" in clean && !LINE_SPACINGS.includes(clean.line_spacing)) {
+      delete clean.line_spacing;
+    }
+    const next = { ...el, ...clean };
+    const pageSize = pageSizes?.[next.page];
+    if (pageSize) next.height = derivedHeightFraction(next, pageSize);
+    return next;
+  });
+}
+
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => k in b && deepEqual(a[k], b[k]));
+}
+
+export function finishTextEdit(elements, id, snapshot) {
+  const el = elements.find((e) => e.id === id);
+  if (!el) return { elements, undoSnapshot: null };
+  const before = snapshot.find((e) => e.id === id);
+  if (!(el.text ?? "").trim()) {
+    return { elements: elements.filter((e) => e.id !== id), undoSnapshot: before ? snapshot : null };
+  }
+  if (before && deepEqual(before, el)) return { elements, undoSnapshot: null };
+  return { elements, undoSnapshot: snapshot };
+}
+
+export function duplicateElements(elements, ids, makeId) {
+  const copies = [];
+  const newIds = [];
+  for (const id of ids) {
+    const el = elements.find((e) => e.id === id);
+    if (!el) continue;
+    const newId = makeId();
+    copies.push({ ...shiftForPaste(el), id: newId });
+    newIds.push(newId);
+  }
+  return { elements: [...elements, ...copies], newIds };
+}
+
+export function isOffPage(el) {
+  if (el.type !== "new_text" && el.type !== "image") return false;
+  return el.y + el.height > 1 + 1e-9;
+}

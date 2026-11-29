@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import {
+  NEW_TEXT_DEFAULTS,
+  NEW_TEXT_DEFAULT_WIDTH,
+  duplicateElements,
+  finishTextEdit,
+  isOffPage,
+  patchElement,
+  placeNewText,
+  shiftForPaste,
+} from "./editElementsState";
+import { derivedHeightFraction } from "./textLayout";
+
+const pageSizes = { 1: { w: 600, h: 800 } };
+const place = (point, style, els = []) =>
+  placeNewText(els, { id: "t1", page: 1, point, style }, pageSizes);
+
+describe("placeNewText", () => {
+  it("creates a defaulted empty element centred on the point", () => {
+    const [el] = place({ x: 0.5, y: 0.5 });
+    expect(el).toMatchObject({ id: "t1", type: "new_text", page: 1, text: "", ...NEW_TEXT_DEFAULTS });
+    expect(el.width).toBe(NEW_TEXT_DEFAULT_WIDTH);
+    expect(el.x).toBeCloseTo(0.5 - 0.125);
+    expect(el.height).toBeCloseTo(derivedHeightFraction(el, pageSizes[1]));
+    expect(el.y).toBeCloseTo(0.5 - el.height / 2);
+  });
+  it("clamps at the page edges", () => {
+    const [tl] = place({ x: 0, y: 0 });
+    expect(tl.x).toBe(0);
+    expect(tl.y).toBe(0);
+    const [br] = place({ x: 1, y: 1 });
+    expect(br.x).toBeCloseTo(1 - br.width);
+    expect(br.y).toBeCloseTo(1 - br.height);
+  });
+  it("lets style override the defaults", () => {
+    const [el] = place({ x: 0.5, y: 0.5 }, { size: 30, bold: true });
+    expect(el.size).toBe(30);
+    expect(el.bold).toBe(true);
+    expect(el.family).toBe(NEW_TEXT_DEFAULTS.family);
+  });
+  it("ignores placement when the page size is unknown", () => {
+    const els = [];
+    expect(placeNewText(els, { id: "t", page: 9, point: { x: 0, y: 0 } }, pageSizes)).toBe(els);
+  });
+});
+
+describe("patchElement", () => {
+  const base = () => place({ x: 0.3, y: 0.3 });
+  const typed = () => patchElement(base(), "t1", { text: "Hello" }, pageSizes);
+  it("recomputes a larger height for a bigger size", () => {
+    const before = typed()[0];
+    const after = patchElement(typed(), "t1", { size: 20 }, pageSizes)[0];
+    expect(after.size).toBe(20);
+    expect(after.height).toBeGreaterThan(before.height);
+  });
+  it.each([0, NaN, "", -3, Infinity])("ignores invalid size %p but applies the rest", (bad) => {
+    const after = patchElement(typed(), "t1", { size: bad, x: 0.4 }, pageSizes)[0];
+    expect(after.size).toBe(NEW_TEXT_DEFAULTS.size);
+    expect(after.x).toBe(0.4);
+  });
+  it("ignores an unknown line_spacing", () => {
+    const after = patchElement(typed(), "t1", { line_spacing: 1.7 }, pageSizes)[0];
+    expect(after.line_spacing).toBe(1.0);
+    expect(patchElement(typed(), "t1", { line_spacing: 1.5 }, pageSizes)[0].line_spacing).toBe(1.5);
+  });
+  it("recomputes height when the width shrinks", () => {
+    const long = patchElement(base(), "t1", { text: "word ".repeat(30) }, pageSizes);
+    const wide = long[0].height;
+    const narrow = patchElement(long, "t1", { width: 0.1 }, pageSizes)[0];
+    expect(narrow.height).toBeGreaterThan(wide);
+  });
+  it("just merges non-text elements", () => {
+    const els = [{ id: "i", type: "image", page: 1, x: 0, y: 0, width: 0.2, height: 0.2 }];
+    const out = patchElement(els, "i", { x: 0.5, size: 0 }, pageSizes);
+    expect(out[0]).toMatchObject({ x: 0.5, height: 0.2, size: 0 });
+  });
+  it("merges without recompute when the page size is missing", () => {
+    const els = [{ ...base()[0], page: 7 }];
+    const out = patchElement(els, "t1", { text: "x", size: 40 }, pageSizes)[0];
+    expect(out.size).toBe(40);
+    expect(out.height).toBe(els[0].height);
+  });
+  it("leaves other elements untouched", () => {
+    const els = [...base(), { id: "o", type: "image", page: 1, x: 0, y: 0, width: 0.1, height: 0.1 }];
+    const out = patchElement(els, "t1", { x: 0.1 }, pageSizes);
+    expect(out[1]).toBe(els[1]);
+  });
+});
+
+describe("finishTextEdit", () => {
+  const snapEls = () => patchElement(place({ x: 0.5, y: 0.5 }), "t1", { text: "Hi" }, pageSizes);
+  it("removes a new empty element with no undo", () => {
+    const els = place({ x: 0.5, y: 0.5 });
+    const r = finishTextEdit(els, "t1", []);
+    expect(r.elements).toEqual([]);
+    expect(r.undoSnapshot).toBeNull();
+  });
+  it("removes an emptied existing element with an undo snapshot", () => {
+    const snapshot = snapEls();
+    const els = patchElement(snapshot, "t1", { text: "  \n " }, pageSizes);
+    const r = finishTextEdit(els, "t1", snapshot);
+    expect(r.elements).toEqual([]);
+    expect(r.undoSnapshot).toBe(snapshot);
+  });
+  it("returns no undo when unchanged", () => {
+    const snapshot = snapEls();
+    const r = finishTextEdit(snapEls(), "t1", snapshot);
+    expect(r.undoSnapshot).toBeNull();
+    expect(r.elements).toHaveLength(1);
+  });
+  it("returns the snapshot when changed", () => {
+    const snapshot = snapEls();
+    const els = patchElement(snapshot, "t1", { text: "Hi there" }, pageSizes);
+    expect(finishTextEdit(els, "t1", snapshot).undoSnapshot).toBe(snapshot);
+  });
+  it("keeps size and move made during the edit (reported steps)", () => {
+    const snapshot = [];
+    let els = place({ x: 0.5, y: 0.5 });
+    els = patchElement(els, "t1", { text: "Hello" }, pageSizes);
+    els = patchElement(els, "t1", { size: 24 }, pageSizes);
+    els = patchElement(els, "t1", { x: 0.1, y: 0.2 }, pageSizes);
+    const r = finishTextEdit(els, "t1", snapshot);
+    expect(r.elements[0]).toMatchObject({ text: "Hello", size: 24, x: 0.1, y: 0.2 });
+    expect(r.undoSnapshot).toBe(snapshot);
+  });
+});
+
+describe("duplicateElements", () => {
+  it("appends offset copies with new ids", () => {
+    const a = { id: "a", type: "new_text", page: 1, x: 0.1, y: 0.1, width: 0.2, height: 0.1, text: "a" };
+    const b = { id: "b", type: "image", page: 1, x: 0.5, y: 0.5, width: 0.2, height: 0.2 };
+    let n = 0;
+    const r = duplicateElements([a, b], ["a", "b"], () => `n${++n}`);
+    expect(r.newIds).toEqual(["n1", "n2"]);
+    expect(r.elements.slice(0, 2)).toEqual([a, b]);
+    expect(r.elements[2]).toMatchObject({ id: "n1", x: 0.13, y: 0.13, text: "a" });
+    expect(r.elements[3].x).toBeCloseTo(0.53);
+  });
+  it("skips unknown ids", () => {
+    expect(duplicateElements([], ["zz"], () => "n").newIds).toEqual([]);
+  });
+});
+
+describe("shiftForPaste", () => {
+  it("limits the shift to the room left", () => {
+    const el = { x: 0.9, y: 0.5, width: 0.095, height: 0.1 };
+    const out = shiftForPaste(el, 0.03);
+    expect(out.x).toBeCloseTo(0.905);
+    expect(out.y).toBeCloseTo(0.53);
+  });
+  it("shifts highlights by insets, strokes by points, lines by x0/x1", () => {
+    expect(shiftForPaste({ left: 0.1, right: 0.5, top: 0.1, bottom: 0.01 }, 0.03)).toMatchObject({
+      left: 0.13, right: 0.47, top: 0.11, bottom: 0,
+    });
+    expect(shiftForPaste({ points: [{ x: 0.1, y: 0.1 }] }, 0.03).points[0].x).toBeCloseTo(0.13);
+    const l = shiftForPaste({ x0: 0.1, y0: 0.1, x1: 0.2, y1: 0.2 }, 0.03);
+    expect(l.x1).toBeCloseTo(0.23);
+  });
+});
+
+describe("isOffPage", () => {
+  it("flags text/image running past the bottom", () => {
+    expect(isOffPage({ type: "new_text", y: 0.9, height: 0.2 })).toBe(true);
+    expect(isOffPage({ type: "image", y: 0.5, height: 0.5 })).toBe(false);
+    expect(isOffPage({ type: "rect", y: 0.9, height: 0.5 })).toBe(false);
+  });
+});

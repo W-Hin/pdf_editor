@@ -19,6 +19,7 @@ import {
   Eraser,
 } from "@phosphor-icons/react";
 import { downloadUrl, fetchTextRuns, uploadFile } from "../api";
+import { shiftForPaste } from "../editElementsState";
 import {
   clampMove,
   elementBounds,
@@ -468,41 +469,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
 
     function pasteClipboard() {
       if (!clipboardRef.current) return;
-      const OFFSET = 0.03;
-      // Paste TRANSLATES the element by OFFSET. Every type therefore shifts all
-      // of its coordinates on an axis by the SAME amount, shrunk to whatever
-      // room is actually left on the page. Clamping each coordinate
-      // independently against a fixed bound distorts the element near an edge
-      // instead of moving it — and for a highlight (whose "right"/"bottom" are
-      // insets from the FAR edges) shifting only "left"/"top" shrinks the box,
-      // which for a near-minimum highlight goes negative and fails the Run.
-      const shift = (remaining) => Math.max(0, Math.min(OFFSET, remaining));
-      const base = { ...clipboardRef.current };
-      if ("x0" in base) {
-        const dx = shift(1 - Math.max(base.x0, base.x1));
-        const dy = shift(1 - Math.max(base.y0, base.y1));
-        base.x0 += dx;
-        base.x1 += dx;
-        base.y0 += dy;
-        base.y1 += dy;
-      } else if ("left" in base) {
-        // "right"/"bottom" are exactly the space remaining on those edges.
-        const dx = shift(base.right);
-        const dy = shift(base.bottom);
-        base.left += dx;
-        base.right -= dx;
-        base.top += dy;
-        base.bottom -= dy;
-      } else if ("x" in base) {
-        const dx = shift(1 - (base.x + base.width));
-        const dy = shift(1 - (base.y + base.height));
-        base.x += dx;
-        base.y += dy;
-      } else if ("points" in base) {
-        const dx = shift(1 - Math.max(...base.points.map((p) => p.x)));
-        const dy = shift(1 - Math.max(...base.points.map((p) => p.y)));
-        base.points = base.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-      }
+      const base = shiftForPaste(clipboardRef.current);
       const pasted = { ...base, id: newElementId() };
       commitElements([...elements, pasted]);
       setSelectedId(pasted.id);
