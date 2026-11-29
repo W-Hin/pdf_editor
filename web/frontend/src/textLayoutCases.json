@@ -1,0 +1,1044 @@
+[
+ {
+  "expected": {
+   "height": 20.8,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "Hello",
+     "width": 31.892,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 200,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "Hello"
+  },
+  "name": "single_line_left"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "far away",
+     "width": 52.906,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "wrap_basic"
+ },
+ {
+  "expected": {
+   "height": 121.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "Supercalifragi",
+     "width": 85.582,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "listicexpialido",
+     "width": 82.46,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "cious",
+     "width": 32.676,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "WWWWWW",
+     "width": 79.296,
+     "x": 2.0
+    },
+    {
+     "baseline": 83.2,
+     "text": "WWWWWW",
+     "width": 79.296,
+     "x": 2.0
+    },
+    {
+     "baseline": 100.0,
+     "text": "WWWWWW",
+     "width": 79.296,
+     "x": 2.0
+    },
+    {
+     "baseline": 116.8,
+     "text": "WW",
+     "width": 26.432,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 90,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "Supercalifragilisticexpialidocious WWWWWWWWWWWWWWWWWWWW"
+  },
+  "name": "long_word"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "a",
+     "width": 7.784,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "",
+     "width": 0.0,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "b",
+     "width": 7.784,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "",
+     "width": 0.0,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 200,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "a\n\nb\n"
+  },
+  "name": "blank_lines_and_trailing_newline"
+ },
+ {
+  "expected": {
+   "height": 20.8,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "a  b",
+     "width": 23.352,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 200,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "a  b"
+  },
+  "name": "double_space_kept"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 12.363999999999997
+    },
+    {
+     "baseline": 32.8,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 14.701999999999998
+    },
+    {
+     "baseline": 49.6,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 3.7890000000000015
+    },
+    {
+     "baseline": 66.4,
+     "text": "far away",
+     "width": 52.906,
+     "x": 48.547
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "center",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "center"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 22.727999999999994
+    },
+    {
+     "baseline": 32.8,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 27.403999999999996
+    },
+    {
+     "baseline": 49.6,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 5.578000000000003
+    },
+    {
+     "baseline": 66.4,
+     "text": "far away",
+     "width": 52.906,
+     "x": 95.094
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "right",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "right"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "far away",
+     "width": 52.906,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "spacing_1.0"
+ },
+ {
+  "expected": {
+   "height": 78.75999999999999,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 2.0
+    },
+    {
+     "baseline": 35.32,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 2.0
+    },
+    {
+     "baseline": 54.64,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 2.0
+    },
+    {
+     "baseline": 73.96,
+     "text": "far away",
+     "width": 52.906,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.15,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "spacing_1.15"
+ },
+ {
+  "expected": {
+   "height": 96.39999999999999,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 2.0
+    },
+    {
+     "baseline": 41.2,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 2.0
+    },
+    {
+     "baseline": 91.6,
+     "text": "far away",
+     "width": 52.906,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.5,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "spacing_1.5"
+ },
+ {
+  "expected": {
+   "height": 121.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown fox",
+     "width": 125.272,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "jumps over the lazy",
+     "width": 120.596,
+     "x": 2.0
+    },
+    {
+     "baseline": 83.2,
+     "text": "dog and keeps running",
+     "width": 142.422,
+     "x": 2.0
+    },
+    {
+     "baseline": 116.8,
+     "text": "far away",
+     "width": 52.906,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 150,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 2.0,
+   "size": 14,
+   "text": "The quick brown fox jumps over the lazy dog and keeps running far away"
+  },
+  "name": "spacing_2.0"
+ },
+ {
+  "expected": {
+   "height": 37.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 102.704,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” — €5",
+     "width": 109.69,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 120,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_helv"
+ },
+ {
+  "expected": {
+   "height": 54.400000000000006,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 111.244,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” —",
+     "width": 101.906,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "€5",
+     "width": 15.568,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": true,
+   "box_width_pt": 120,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_hebo"
+ },
+ {
+  "expected": {
+   "height": 37.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 102.704,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” — €5",
+     "width": 109.69,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 120,
+   "family": "helvetica",
+   "italic": true,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_heit"
+ },
+ {
+  "expected": {
+   "height": 54.400000000000006,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 111.244,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” —",
+     "width": 101.906,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "€5",
+     "width": 15.568,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": true,
+   "box_width_pt": 120,
+   "family": "helvetica",
+   "italic": true,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_hebi"
+ },
+ {
+  "expected": {
+   "height": 37.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 95.648,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” — €5",
+     "width": 108.486,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 120,
+   "family": "times",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_tiro"
+ },
+ {
+  "expected": {
+   "height": 37.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 102.69,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” — €5",
+     "width": 113.162,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": true,
+   "box_width_pt": 120,
+   "family": "times",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_tibo"
+ },
+ {
+  "expected": {
+   "height": 37.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 94.108,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” — €5",
+     "width": 107.73,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 120,
+   "family": "times",
+   "italic": true,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_tiit"
+ },
+ {
+  "expected": {
+   "height": 37.6,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick brown",
+     "width": 98.014,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "fox’s “jump” — €5",
+     "width": 110.838,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": true,
+   "box_width_pt": 120,
+   "family": "times",
+   "italic": true,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_tibi"
+ },
+ {
+  "expected": {
+   "height": 54.400000000000006,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick",
+     "width": 75.6,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "brown fox’s",
+     "width": 92.4,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "“jump” — €5",
+     "width": 92.4,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 120,
+   "family": "courier",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_cour"
+ },
+ {
+  "expected": {
+   "height": 54.400000000000006,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick",
+     "width": 75.6,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "brown fox’s",
+     "width": 92.4,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "“jump” — €5",
+     "width": 92.4,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": true,
+   "box_width_pt": 120,
+   "family": "courier",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_cobo"
+ },
+ {
+  "expected": {
+   "height": 54.400000000000006,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick",
+     "width": 75.6,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "brown fox’s",
+     "width": 92.4,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "“jump” — €5",
+     "width": 92.4,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 120,
+   "family": "courier",
+   "italic": true,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_coit"
+ },
+ {
+  "expected": {
+   "height": 54.400000000000006,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "The quick",
+     "width": 75.6,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "brown fox’s",
+     "width": 92.4,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "“jump” — €5",
+     "width": 92.4,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": true,
+   "box_width_pt": 120,
+   "family": "courier",
+   "italic": true,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "The quick brown fox’s “jump” — €5"
+  },
+  "name": "face_cobi"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "‘single’",
+     "width": 42.784,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "“double” – en",
+     "width": 82.488,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "— em … • ™ ©",
+     "width": 89.908,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "é ñ ü",
+     "width": 31.136,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 100,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "‘single’ “double” – en — em … • ™ © é ñ ü"
+  },
+  "name": "smart_punctuation"
+ },
+ {
+  "expected": {
+   "height": 608.8,
+   "lines": [
+    {
+     "baseline": 74.0,
+     "text": "Bi",
+     "width": 64.008,
+     "x": 2.0
+    },
+    {
+     "baseline": 160.39999999999998,
+     "text": "g",
+     "width": 40.032,
+     "x": 2.0
+    },
+    {
+     "baseline": 246.79999999999998,
+     "text": "wo",
+     "width": 92.016,
+     "x": 2.0
+    },
+    {
+     "baseline": 333.2,
+     "text": "rd",
+     "width": 64.008,
+     "x": 2.0
+    },
+    {
+     "baseline": 419.59999999999997,
+     "text": "s",
+     "width": 36.0,
+     "x": 2.0
+    },
+    {
+     "baseline": 506.0,
+     "text": "wr",
+     "width": 75.96,
+     "x": 2.0
+    },
+    {
+     "baseline": 592.4,
+     "text": "ap",
+     "width": 80.064,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 10.799999999999999,
+    "thickness": 3.6
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 100,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 72,
+   "text": "Big words wrap"
+  },
+  "name": "size_72_narrow"
+ }
+]

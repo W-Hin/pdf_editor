@@ -8,6 +8,7 @@ import fitz
 import pymupdf4llm
 
 from app.core.errors import PDFError
+from app.core.text_layout import FONT_CODES, font_code  # noqa: F401  (FONT_CODES re-exported)
 
 
 def open_pdf(path: str) -> fitz.Document:
@@ -582,27 +583,11 @@ def extract_page_info(input_path: str) -> list[dict]:
 _TEXT_EDIT_MIN_SIZE = 6
 _TEXT_EDIT_SHRINK_FACTOR = 0.5
 
-_FONT_ALIASES = {
-    ("helvetica", False, False): "helv",
-    ("helvetica", True, False): "hebo",
-    ("helvetica", False, True): "heit",
-    ("helvetica", True, True): "hebi",
-    ("times", False, False): "tiro",
-    ("times", True, False): "tibo",
-    ("times", False, True): "tiit",
-    ("times", True, True): "tibi",
-    ("courier", False, False): "cour",
-    ("courier", True, False): "cobo",
-    ("courier", False, True): "coit",
-    ("courier", True, True): "cobi",
-}
-
 _SHAPE_TYPES = {"rectangle", "ellipse", "line", "arrow"}
 
 
 def _base14_alias(family: str, bold: bool, italic: bool) -> str:
-    key = (family.lower(), bool(bold), bool(italic))
-    return _FONT_ALIASES.get(key, _FONT_ALIASES[("helvetica", bool(bold), bool(italic))])
+    return font_code(family, bold, italic)
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[float, float, float]:

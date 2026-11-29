@@ -1,0 +1,107 @@
+import json
+from pathlib import Path
+
+import pymupdf
+import pytest
+
+from app.core.text_layout import (
+    FONT_CODES,
+    char_widths,
+    derived_height_fraction,
+    font_code,
+    layout_text,
+    unsupported_chars,
+)
+
+SRC = Path(__file__).resolve().parent.parent / "web" / "frontend" / "src"
+CODES = sorted(set(FONT_CODES.values()))
+
+
+def test_twelve_codes():
+    assert len(CODES) == 12
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_char_widths_match_pymupdf(code):
+    font = pymupdf.Font(code)
+    widths = char_widths(code)
+    for ch in "A’—€ é":
+        assert widths[ch] == round(font.text_length(ch, fontsize=1000), 3)
+    assert "’" in char_widths("helv")
+    assert "€" in char_widths("helv")
+
+
+def test_font_code_unknown_family_falls_back_to_helvetica():
+    assert font_code("Comic", True, False) == "hebo"
+    assert font_code("Times", False, True) == "tiit"
+
+
+def test_single_line_left():
+    r = layout_text("Hi", "helvetica", False, False, 10, 1.0, 200)
+    assert len(r["lines"]) == 1
+    line = r["lines"][0]
+    cw = char_widths("helv")
+    assert line["x"] == 2.0
+    assert line["baseline"] == 12.0
+    assert r["height"] == 2 * 2 + 12.0
+    assert line["width"] == (cw["H"] + cw["i"]) * 10 / 1000
+
+
+def test_wraps_and_drops_space_at_wrap():
+    cw = char_widths("helv")
+    w = lambda s: sum(cw[c] for c in s) * 10 / 1000
+    box = 2 * 2 + (w("aaa bbb") + w("aaa bbb ccc")) / 2
+    r = layout_text("aaa bbb ccc", "helvetica", False, False, 10, 1.0, box)
+    assert [l["text"] for l in r["lines"]] == ["aaa bbb", "ccc"]
+
+
+def test_breaks_long_word():
+    text = "W" * 40
+    r = layout_text(text, "helvetica", False, False, 10, 1.0, 60)
+    assert len(r["lines"]) > 1
+    for line in r["lines"]:
+        assert line["width"] <= 56 + 1e-6
+    assert "".join(l["text"] for l in r["lines"]) == text
+
+
+def test_alignment_center_and_right():
+    left = layout_text("Hi", "helvetica", False, False, 10, 1.0, 100)["lines"][0]
+    c = layout_text("Hi", "helvetica", False, False, 10, 1.0, 100, align="center")["lines"][0]
+    r = layout_text("Hi", "helvetica", False, False, 10, 1.0, 100, align="right")["lines"][0]
+    avail = 96
+    assert left["x"] == 2.0
+    assert c["x"] == 2.0 + (avail - c["width"]) / 2
+    assert r["x"] == 2.0 + avail - r["width"]
+
+
+def test_line_spacing_affects_baselines_and_height():
+    r = layout_text("a\nb", "helvetica", False, False, 10, 2.0, 100)
+    assert r["lines"][1]["baseline"] - r["lines"][0]["baseline"] == pytest.approx(10 * 2.4)
+    assert r["height"] == pytest.approx(4 + 12 + 24)
+
+
+def test_unsupported_chars():
+    assert unsupported_chars("a中b😀\n", "helvetica", False, False) == ["中", "😀"]
+
+
+def test_derived_height_fraction():
+    el = {
+        "text": "Some words that should wrap in a narrow box",
+        "family": "helvetica", "bold": False, "italic": False,
+        "size": 14, "width": 0.5, "align": "left",
+    }
+    expected = layout_text(el["text"], "helvetica", False, False, 14, 1.0, 200)["height"] / 800
+    assert derived_height_fraction(el, 400, 800) == expected
+
+
+def test_cases_file_matches_python():
+    cases = json.loads((SRC / "textLayoutCases.json").read_text(encoding="utf-8"))
+    assert cases
+    for case in cases:
+        assert layout_text(**case["input"]) == case["expected"], case["name"]
+
+
+def test_widths_file_matches_python():
+    data = json.loads((SRC / "textWidths.json").read_text(encoding="utf-8"))
+    for code in CODES:
+        assert data[code] == char_widths(code)
