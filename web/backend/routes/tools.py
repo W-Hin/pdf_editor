@@ -496,7 +496,9 @@ class NewTextElement(BaseModel):
     x: float
     y: float
     width: float
-    height: float
+    # Accepted for older clients but ignored: the box height is derived from
+    # the shared text layout rule on export.
+    height: float | None = None
     text: str
     family: str
     bold: bool
@@ -508,6 +510,10 @@ class NewTextElement(BaseModel):
     size: float = Field(gt=0)
     color: str
     align: str
+    line_spacing: float = 1.0
+    border_color: str | None = None
+    border_width: float = 1.0
+    background_color: str | None = None
 
 
 EditElement = Annotated[

@@ -1892,7 +1892,7 @@ def test_edit_pdf_new_text_font_family_bold_italic(tmp_path):
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
     assert len(spans) == 1
-    assert spans[0]["font"] == "Times-BoldItalic"
+    assert "Nimbus" in spans[0]["font"]
     assert bool(spans[0]["flags"] & 16)  # bold
     assert bool(spans[0]["flags"] & 2)  # italic
 
@@ -1955,39 +1955,6 @@ def test_edit_pdf_new_text_alignment_positions_text(tmp_path):
     center_x = origin_x("center")
     right_x = origin_x("right")
     assert left_x < center_x < right_x
-
-
-def test_edit_pdf_new_text_overflow_stops_at_box_bottom_without_raising(tmp_path):
-    doc = fitz.open()
-    doc.new_page(width=595, height=842)
-    input_path = tmp_path / "input.pdf"
-    doc.save(str(input_path))
-    doc.close()
-
-    output_path = tmp_path / "output.pdf"
-    long_text = "One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen"
-    # A box only tall enough for one line at this size — the rest overflows
-    # past the bottom edge and is simply never drawn (no auto-shrink, no error).
-    edit_pdf(
-        str(input_path),
-        str(output_path),
-        [
-            {
-                "type": "new_text", "page": 1,
-                "x": 0.1, "y": 0.1, "width": 0.15, "height": 0.03,
-                "text": long_text,
-                "family": "helvetica", "bold": False, "italic": False, "underline": False,
-                "size": 14, "color": "#000000", "align": "left",
-            }
-        ],
-        {},
-    )
-
-    result = fitz.open(str(output_path))
-    text = result[0].get_text()
-    result.close()
-    assert "One" in text
-    assert "Fourteen" not in text
 
 
 def test_edit_pdf_rejects_new_text_empty_text(tmp_path):
@@ -2887,3 +2854,173 @@ def test_text_edit_final_sizes_applies_the_min_size_floor_even_when_nothing_shri
     sizes = text_edit_final_sizes([{"text": "Hi", "family": "helvetica", "bold": False, "italic": False, "size": 4}], 500)
     assert sizes == [6.0]
     assert all(isinstance(x, float) for x in sizes)
+
+
+# ---- Edit PDF added text: export uses the shared layout rule -----------------
+
+from app.core.text_layout import layout_text, PADDING_PT
+
+
+def _new_text(**over):
+    el = {
+        "type": "new_text", "page": 1,
+        "x": 0.1, "y": 0.1, "width": 0.3,
+        "text": "Hello",
+        "family": "helvetica", "bold": False, "italic": False, "underline": False,
+        "size": 14, "color": "#1f2937", "align": "left",
+    }
+    el.update(over)
+    return el
+
+
+def _export(tmp_path, elements, rotation=0, size=(595, 842)):
+    doc = fitz.open()
+    page = doc.new_page(width=size[0], height=size[1])
+    if rotation:
+        page.set_rotation(rotation)
+    input_path = tmp_path / "in.pdf"
+    doc.save(str(input_path))
+    doc.close()
+    out = tmp_path / "out.pdf"
+    edit_pdf(str(input_path), str(out), elements, {})
+    return fitz.open(str(out))
+
+
+def _spans(page):
+    d = page.get_text("dict")
+    return [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+
+
+def _layout_for(el, W, H):
+    return layout_text(el["text"], el["family"], el["bold"], el["italic"], el["size"],
+                       el.get("line_spacing", 1.0), el["width"] * W, el["align"])
+
+
+def test_moved_resized_box_keeps_every_line_inside_the_box(tmp_path):
+    text = "Quarterly figures attached supercalifragilisticexpialidocious please review"
+    el = _new_text(x=0.6, y=0.7, width=0.18, size=14, text=text)
+    W, H = 595, 842
+    lay = _layout_for(el, W, H)
+    doc = _export(tmp_path, [el])
+    page = doc[0]
+    got = "".join(page.get_text().split())
+    assert got == "".join(text.split())
+    box = fitz.Rect(el["x"] * W, el["y"] * H, (el["x"] + el["width"]) * W, el["y"] * H + lay["height"])
+    raw = page.get_text("rawdict", flags=fitz.TEXT_ACCURATE_BBOXES)
+    n = 0
+    for b in raw["blocks"]:
+        for l in b.get("lines", []):
+            for sp in l["spans"]:
+                for ch in sp["chars"]:
+                    if not ch["c"].strip():
+                        continue
+                    n += 1
+                    bb = fitz.Rect(ch["bbox"])
+                    assert bb.x0 >= box.x0 - 0.5 and bb.x1 <= box.x1 + 0.5
+                    assert bb.y0 >= box.y0 - 0.5 and bb.y1 <= box.y1 + 0.5
+    assert n == len("".join(text.split()))
+    ys = sorted(round(sp["origin"][1], 2) for sp in _spans(page))
+    want = sorted(round(el["y"] * H + ln["baseline"], 2) for ln in lay["lines"])
+    assert len(ys) == len(want)
+    for a, b in zip(ys, want):
+        assert abs(a - b) <= 0.01
+    doc.close()
+
+
+def test_smart_punctuation_round_trips(tmp_path):
+    text = "It’s “ok” — 5–6 … €3 •"
+    doc = _export(tmp_path, [_new_text(width=0.6, text=text)])
+    assert doc[0].get_text().strip() == text
+    doc.close()
+
+
+def test_new_text_height_is_derived_not_sent(tmp_path):
+    outs = []
+    for h in (0.01, 0.9):
+        d = _export(tmp_path, [_new_text(height=h, text="one two three four five six seven")])
+        outs.append([tuple(round(v, 3) for v in sp["origin"]) for sp in _spans(d[0])])
+        d.close()
+    assert outs[0] == outs[1]
+
+
+def test_new_text_off_page_is_rejected(tmp_path):
+    el = _new_text(y=0.97, width=0.1, text="alpha beta gamma")
+    with pytest.raises(PDFError) as ei:
+        _export(tmp_path, [el])
+    assert str(ei.value) == "A text box on page 1 runs off the bottom of the page — move it up or make it wider."
+    assert not (tmp_path / "out.pdf").exists()
+
+
+def test_new_text_unsupported_chars_rejected(tmp_path):
+    with pytest.raises(PDFError) as ei:
+        _export(tmp_path, [_new_text(text="hi 中")])
+    assert str(ei.value) == "A text box on page 1 contains characters the fonts can't show: 中"
+
+
+def test_new_text_rejects_bad_line_spacing_and_border_width(tmp_path):
+    with pytest.raises(PDFError) as ei:
+        _export(tmp_path, [_new_text(line_spacing=1.3)])
+    assert str(ei.value) == "Unknown line spacing: 1.3"
+    with pytest.raises(PDFError) as ei:
+        _export(tmp_path, [_new_text(border_color="#000000", border_width=5)])
+    assert str(ei.value) == "Border width must be between 0.5 and 4 points."
+
+
+def test_new_text_line_spacing_2_doubles_baseline_gap(tmp_path):
+    def gap(ls):
+        d = _export(tmp_path, [_new_text(text="a\nb", line_spacing=ls)])
+        ys = sorted(sp["origin"][1] for sp in _spans(d[0]))
+        d.close()
+        return ys[1] - ys[0]
+    assert abs(gap(2.0) - 2 * gap(1.0)) < 0.01
+
+
+def test_new_text_background_and_border_drawn(tmp_path):
+    el = _new_text(text="Boxed", background_color="#ffee00", border_color="#112233", border_width=2)
+    W, H = 595, 842
+    lay = _layout_for(el, W, H)
+    box = fitz.Rect(el["x"] * W, el["y"] * H, (el["x"] + el["width"]) * W, el["y"] * H + lay["height"])
+    doc = _export(tmp_path, [el])
+    page = doc[0]
+    drawings = page.get_drawings()
+    fills = [d for d in drawings if d.get("fill") and abs(d["fill"][0] - 1.0) < 0.01
+             and abs(d["fill"][1] - 0xEE / 255) < 0.01 and abs(d["fill"][2]) < 0.01]
+    strokes = [d for d in drawings if d.get("color") and abs(d["color"][0] - 0x11 / 255) < 0.01
+               and abs(d["color"][2] - 0x33 / 255) < 0.01]
+    assert fills and strokes
+    for d, extra in ((fills[0], 0.0), (strokes[0], 1.0)):  # stroke bbox adds half the line width
+        r = fitz.Rect(d["rect"])
+        tol = 0.5 + extra
+        assert abs(r.x0 - box.x0) <= tol and abs(r.y0 - box.y0) <= tol
+        assert abs(r.x1 - box.x1) <= tol and abs(r.y1 - box.y1) <= tol
+    # Drawn before the text: the fill precedes the text object in the content stream.
+    stream = b"".join(doc.xref_stream(x) for x in page.get_contents())
+    assert stream.index(b" f") < stream.index(b"BT")
+    assert "Boxed" in page.get_text()
+    doc.close()
+
+
+def test_new_text_on_rotated_page_lands_in_displayed_box(tmp_path):
+    el = _new_text(x=0.2, y=0.3, width=0.4, text="Rotated hello world")
+    doc = _export(tmp_path, [el], rotation=90, size=(612, 792))
+    page = doc[0]
+    dW, dH = page.rect.width, page.rect.height
+    lay = _layout_for(el, dW, dH)
+    box = fitz.Rect(el["x"] * dW, el["y"] * dH, (el["x"] + el["width"]) * dW, el["y"] * dH + lay["height"])
+    assert "Rotated hello world" in " ".join(page.get_text().split())
+    spans = _spans(page)
+    assert spans
+    for sp in spans:
+        bb = fitz.Rect(sp["bbox"]) * page.rotation_matrix
+        bb.normalize()
+        assert bb.x0 >= box.x0 - 0.5 and bb.x1 <= box.x1 + 0.5
+        assert bb.y0 >= box.y0 - 0.5 and bb.y1 <= box.y1 + 0.5
+    doc.close()
+
+
+def test_new_text_font_is_embedded_subset(tmp_path):
+    doc = _export(tmp_path, [_new_text(bold=True, text="Bold")])
+    fonts = doc.get_page_fonts(0)
+    names = [f[3] for f in fonts]
+    assert any("Nimbus" in n and "Bold" in n for n in names), names
+    doc.close()

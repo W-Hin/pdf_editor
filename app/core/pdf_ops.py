@@ -8,7 +8,7 @@ import fitz
 import pymupdf4llm
 
 from app.core.errors import PDFError
-from app.core.text_layout import FONT_CODES, font_code  # noqa: F401  (FONT_CODES re-exported)
+from app.core.text_layout import FONT_CODES, font_code, layout_text, unsupported_chars  # noqa: F401  (FONT_CODES re-exported)
 
 
 def open_pdf(path: str) -> fitz.Document:
@@ -866,97 +866,102 @@ def _apply_image(page: fitz.Page, el: dict, image_path: str) -> None:
 
 _NEW_TEXT_FAMILIES = {"helvetica", "times", "courier"}
 _NEW_TEXT_ALIGNS = {"left", "center", "right"}
+_NEW_TEXT_LINE_SPACINGS = (1.0, 1.15, 1.5, 2.0)
 
 
-def _validate_new_text(el: dict) -> None:
+def _validate_new_text(el: dict, page_rect: fitz.Rect, page_num: int) -> None:
+    """Validate a new_text element against the displayed page rect.
+
+    The box height is never taken from the element: it is derived from the
+    shared layout rule, so the export, the desktop preview and the web preview
+    agree on where the box ends.
+    """
     if not el["text"].strip():
         raise PDFError("Add some text before running.")
     if not (0 <= el["x"] <= 1) or not (0 <= el["y"] <= 1):
         raise PDFError("Text box position must be within the page.")
-    if not (0 < el["width"] <= 1) or not (0 < el["height"] <= 1):
-        raise PDFError("Text box width and height must be positive fractions of the page.")
-    if el["x"] + el["width"] > 1 or el["y"] + el["height"] > 1:
+    if not (0 < el["width"] <= 1):
+        raise PDFError("Text box width must be a positive fraction of the page.")
+    if el["x"] + el["width"] > 1:
         raise PDFError("The text box must fit within the page.")
     if el["family"] not in _NEW_TEXT_FAMILIES:
         raise PDFError(f"Unknown font family: {el['family']}")
     if el["align"] not in _NEW_TEXT_ALIGNS:
         raise PDFError(f"Unknown text alignment: {el['align']}")
+    line_spacing = el.get("line_spacing", 1.0)
+    if line_spacing not in _NEW_TEXT_LINE_SPACINGS:
+        raise PDFError(f"Unknown line spacing: {line_spacing}")
+    if not (0.5 <= el.get("border_width", 1.0) <= 4):
+        raise PDFError("Border width must be between 0.5 and 4 points.")
     _hex_to_rgb(el["color"])  # raises PDFError up front on a malformed hex
+    for key in ("border_color", "background_color"):
+        if el.get(key) is not None:
+            _hex_to_rgb(el[key])
+    bad = unsupported_chars(el["text"], el["family"], el["bold"], el["italic"])
+    if bad:
+        raise PDFError(f"A text box on page {page_num} contains characters the fonts can't show: {' '.join(bad)}")
+    layout = _new_text_layout(el, page_rect.width)
+    if el["y"] * page_rect.height + layout["height"] > page_rect.height + 1e-6:
+        raise PDFError(
+            f"A text box on page {page_num} runs off the bottom of the page \u2014 move it up or make it wider."
+        )
 
 
-def _wrap_text_lines(text: str, fontname: str, fontsize: float, max_width: float) -> list[str]:
-    """Greedy word-wrap using the same width-measurement primitive
-    (fitz.get_text_length) auto-shrink-to-fit already relies on.
-    insert_textbox() (used elsewhere for Page Numbers) wraps text
-    but doesn't expose per-line boundaries or widths, which _apply_new_text
-    needs to draw a correctly-sized underline under each line and to align
-    each line independently — verified empirically (see the Add Text design
-    spec) that this manual approach produces the expected line breaks.
-    """
-    lines = []
-    for paragraph in text.split("\n"):
-        words = paragraph.split(" ")
-        current = words[0]
-        for word in words[1:]:
-            candidate = f"{current} {word}"
-            if fitz.get_text_length(candidate, fontname=fontname, fontsize=fontsize) <= max_width:
-                current = candidate
-            else:
-                lines.append(current)
-                current = word
-        lines.append(current)
-    return lines
+def _new_text_layout(el: dict, page_width: float) -> dict:
+    return layout_text(
+        el["text"], el["family"], el["bold"], el["italic"], el["size"],
+        el.get("line_spacing", 1.0), el["width"] * page_width, el["align"],
+    )
 
 
 def _apply_new_text(page: fitz.Page, el: dict) -> None:
     rect = page.rect
-    displayed = fitz.Rect(
-        rect.x0 + el["x"] * rect.width,
-        rect.y0 + el["y"] * rect.height,
-        rect.x0 + (el["x"] + el["width"]) * rect.width,
-        rect.y0 + (el["y"] + el["height"]) * rect.height,
-    )
+    layout = _new_text_layout(el, rect.width)
+    x0 = rect.x0 + el["x"] * rect.width
+    y0 = rect.y0 + el["y"] * rect.height
+    box = fitz.Rect(x0, y0, x0 + el["width"] * rect.width, y0 + layout["height"])
     dm = page.derotation_matrix
 
-    fontname = _base14_alias(el["family"], el["bold"], el["italic"])
+    code = font_code(el["family"], el["bold"], el["italic"])
+    fontname = f"NT{code}"
     size = el["size"]
     color = _hex_to_rgb(el["color"])
-    align = el["align"]
+    background = el.get("background_color")
+    border = el.get("border_color")
 
-    # Layout happens in DISPLAYED space (matching what the user actually drew),
-    # not raw/derotated space — on a 90/270-rotated page, raw space swaps width
-    # and height, so laying out (and wrapping) against raw.width would measure
-    # against the wrong axis entirely. Each point is mapped to raw space only
-    # at the moment it's drawn, via `* dm`, with `rotate=` telling insert_text
-    # how to orient the glyphs themselves — the same technique _apply_image
-    # already uses via its own `rotate=page.rotation % 360` parameter.
-    lines = _wrap_text_lines(el["text"], fontname, size, displayed.width)
-    line_height = size * 1.2
-    y = displayed.y0 + size
-    for line in lines:
-        # Overflow: stop drawing past the box's bottom edge rather than
-        # auto-shrinking — a documented ceiling (the box is user-resizable,
-        # so it's recoverable), matching Edit Text's own white-fill limitation.
-        if y > displayed.y1:
-            break
-        width = fitz.get_text_length(line, fontname=fontname, fontsize=size)
-        if align == "center":
-            x = displayed.x0 + (displayed.width - width) / 2
-        elif align == "right":
-            x = displayed.x1 - width
-        else:
-            x = displayed.x0
+    # Layout happens in DISPLAYED space (what the user drew); each point is
+    # mapped to raw space only when drawn, via `* dm`, with `rotate=` telling
+    # insert_text how to orient the glyphs.
+    raw_box = fitz.Rect(box) * dm
+    raw_box.normalize()
+    if background or border:
+        shape = page.new_shape()
+        if background:
+            shape.draw_rect(raw_box)
+            shape.finish(color=None, fill=_hex_to_rgb(background), width=0)
+        if border:
+            shape.draw_rect(raw_box)
+            shape.finish(color=_hex_to_rgb(border), fill=None, width=el.get("border_width", 1.0))
+        shape.commit()
+
+    if not any(f[4] == fontname for f in page.get_fonts()):
+        page.insert_font(fontname=fontname, fontbuffer=fitz.Font(code).buffer)
+    underline = layout["underline"]
+    for line in layout["lines"]:
+        if not line["text"]:
+            continue
+        x = box.x0 + line["x"]
+        y = box.y0 + line["baseline"]
         page.insert_text(
-            fitz.Point(x, y) * dm, line, fontsize=size, fontname=fontname,
+            fitz.Point(x, y) * dm, line["text"], fontsize=size, fontname=fontname,
             color=color, rotate=page.rotation % 360,
         )
         if el["underline"]:
-            underline_y = y + size * 0.15
+            underline_y = y + underline["offset"]
             page.draw_line(
-                fitz.Point(x, underline_y) * dm, fitz.Point(x + width, underline_y) * dm,
-                color=color, width=max(0.5, size * 0.05),
+                fitz.Point(x, underline_y) * dm, fitz.Point(x + line["width"], underline_y) * dm,
+                color=color, width=underline["thickness"],
             )
-        y += line_height
 
 
 def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_paths: dict[str, str]) -> None:
@@ -993,7 +998,7 @@ def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_path
             elif el_type == "image":
                 _validate_image_element(el, image_paths)
             elif el_type == "new_text":
-                _validate_new_text(el)
+                _validate_new_text(el, doc[page_num - 1].rect, page_num)
             else:
                 raise PDFError(f"Unknown element type: {el_type}")
 
@@ -1034,6 +1039,8 @@ def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_path
             elif el["type"] == "new_text":
                 _apply_new_text(page, el)
 
+        if any(el["type"] == "new_text" for el in elements):
+            doc.subset_fonts()
         doc.save(output_path)
     finally:
         doc.close()

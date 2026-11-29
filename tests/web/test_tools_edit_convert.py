@@ -415,6 +415,44 @@ def test_edit_pdf_new_text_rejects_non_positive_size():
     assert response.status_code == 422
 
 
+def _new_text_body(upload, **over):
+    el = {
+        "type": "new_text", "page": 1,
+        "x": 0.1, "y": 0.1, "width": 0.3,
+        "text": "Hello curly “quotes”", "family": "helvetica", "bold": False,
+        "italic": False, "underline": False, "size": 14,
+        "color": "#000000", "align": "left",
+    }
+    el.update(over)
+    return {"file_id": upload["id"], "elements": [el]}
+
+
+def test_edit_pdf_new_text_accepts_new_fields_without_height():
+    upload = _upload_pdf()
+    response = client.post(
+        "/api/tools/edit-pdf",
+        json=_new_text_body(
+            upload, line_spacing=1.5, border_color="#112233", border_width=2.0,
+            background_color="#ffee00",
+        ),
+    )
+    assert response.status_code == 200
+    out_id = response.json()["outputs"][0]["id"]
+    data = client.get(f"/api/files/{out_id}/download").content
+    out = fitz.open(stream=data, filetype="pdf")
+    try:
+        assert "Hello curly “quotes”" in out[0].get_text()
+    finally:
+        out.close()
+
+
+def test_edit_pdf_new_text_rejects_bad_line_spacing():
+    upload = _upload_pdf()
+    response = client.post("/api/tools/edit-pdf", json=_new_text_body(upload, line_spacing=1.3))
+    assert response.status_code == 422
+    assert "Unknown line spacing: 1.3" in response.text
+
+
 def test_get_form_fields_returns_fields():
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)
