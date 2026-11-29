@@ -8,6 +8,7 @@ import {
   patchElement,
   placeNewText,
   shiftForPaste,
+  shouldEndTextEdit,
 } from "./editElementsState";
 import { derivedHeightFraction } from "./textLayout";
 
@@ -163,5 +164,37 @@ describe("isOffPage", () => {
     expect(isOffPage({ type: "new_text", y: 0.9, height: 0.2 })).toBe(true);
     expect(isOffPage({ type: "image", y: 0.5, height: 0.5 })).toBe(false);
     expect(isOffPage({ type: "rect", y: 0.9, height: 0.5 })).toBe(false);
+  });
+});
+
+describe("shouldEndTextEdit (bug 3 path c)", () => {
+  const box = { tagName: "TEXTAREA" };
+  const panelSelect = { tagName: "SELECT" };
+  const outside = { tagName: "BUTTON" };
+  const colorInput = { tagName: "INPUT", type: "color" };
+  const isInside = (node) => node === box || node === panelSelect;
+
+  it("keeps the session when focus leaves with no related target (native colour dialog)", () => {
+    expect(shouldEndTextEdit({ type: "blur", relatedTarget: null }, isInside)).toBe(false);
+  });
+
+  it("keeps the session when focus moves inside the box or the panel", () => {
+    expect(shouldEndTextEdit({ type: "blur", relatedTarget: box }, isInside)).toBe(false);
+    expect(shouldEndTextEdit({ type: "blur", relatedTarget: panelSelect }, isInside)).toBe(false);
+  });
+
+  it("keeps the session when focus moves to a native colour input anywhere", () => {
+    expect(shouldEndTextEdit({ type: "blur", relatedTarget: colorInput }, isInside)).toBe(false);
+    expect(shouldEndTextEdit({ type: "mousedown", target: colorInput }, isInside)).toBe(false);
+  });
+
+  it("ends the session when focus moves to a control outside", () => {
+    expect(shouldEndTextEdit({ type: "blur", relatedTarget: outside }, isInside)).toBe(true);
+  });
+
+  it("ends on a pointer press outside and keeps on one inside", () => {
+    expect(shouldEndTextEdit({ type: "mousedown", target: outside }, isInside)).toBe(true);
+    expect(shouldEndTextEdit({ type: "mousedown", target: box }, isInside)).toBe(false);
+    expect(shouldEndTextEdit({ type: "mousedown", target: panelSelect }, isInside)).toBe(false);
   });
 });

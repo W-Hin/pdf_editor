@@ -6,6 +6,8 @@ import {
   derivedHeightFraction,
   fontCode,
   layoutText,
+  minBoxWidthPt,
+  pxPerPt,
   unsupportedChars,
 } from "./textLayout";
 
@@ -64,5 +66,37 @@ describe("helpers", () => {
         size: 14, line_spacing: 1.0, box_width_pt: 200, align: "left",
       }).height / 800;
     expect(derivedHeightFraction(el, { w: 400, h: 800 })).toBeCloseTo(expected, 12);
+  });
+});
+
+describe("pxPerPt", () => {
+  it("is the rendered page width over the page width in points", () => {
+    expect(pxPerPt(1391, { w: 612, h: 792 })).toBeCloseTo(2.2729, 4);
+    expect(pxPerPt(1391, { w: 612, h: 792 })).toBeCloseTo(1391 / 612, 12);
+  });
+
+  it("is 0 while the page or its size is not measurable yet", () => {
+    expect(pxPerPt(0, { w: 612, h: 792 })).toBe(0);
+    expect(pxPerPt(1391, undefined)).toBe(0);
+  });
+});
+
+describe("minBoxWidthPt", () => {
+  const base = { family: "helvetica", bold: false, italic: false, size: 10 };
+
+  it("is the widest character of the text plus both paddings", () => {
+    // Helvetica: i and l are 222, W is 944 per 1000 em.
+    expect(minBoxWidthPt({ ...base, text: "il" })).toBeCloseTo(2.22 + 2 * PADDING_PT, 9);
+    expect(minBoxWidthPt({ ...base, text: "iWl\nl" })).toBeCloseTo(9.44 + 2 * PADDING_PT, 9);
+  });
+
+  it("falls back to W for empty text", () => {
+    expect(minBoxWidthPt({ ...base, text: "" })).toBeCloseTo(9.44 + 2 * PADDING_PT, 9);
+  });
+
+  it("keeps every character on a line when the box is that narrow", () => {
+    const el = { ...base, text: "Wide words wrap", line_spacing: 1.0, align: "left" };
+    const { lines } = layoutText({ ...el, box_width_pt: minBoxWidthPt(el) });
+    for (const line of lines) expect(line.width).toBeLessThanOrEqual(minBoxWidthPt(el) - 2 * PADDING_PT + 1e-9);
   });
 });

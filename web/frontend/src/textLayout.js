@@ -130,3 +130,24 @@ export function derivedHeightFraction(el, pageSize) {
   });
   return result.height / pageSize.h;
 }
+
+// CSS pixels per PDF point for a page rendered `renderedWidthPx` wide.
+// `pageSize` is the displayed page size in points. 0 until both are known.
+export function pxPerPt(renderedWidthPx, pageSize) {
+  if (!renderedWidthPx || !pageSize?.w) return 0;
+  return renderedWidthPx / pageSize.w;
+}
+
+// Narrowest box (in points) an added-text element may be resized to: its
+// widest character plus the padding on both sides, so the layout can always
+// place at least one character per line. Empty text measures "W".
+export function minBoxWidthPt({ text, family, bold, italic, size }) {
+  const widths = widthTables[fontCode(family, bold, italic)];
+  const chars = Array.from(text ?? "").filter((ch) => ch !== "\n");
+  let widest = 0;
+  for (const ch of chars.length ? chars : ["W"]) {
+    const w = Object.prototype.hasOwnProperty.call(widths, ch) ? widths[ch] : widths["?"];
+    if (w > widest) widest = w;
+  }
+  return (widest * size) / 1000 + 2 * PADDING_PT;
+}

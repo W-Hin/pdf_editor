@@ -939,24 +939,41 @@ h1 {
   outline-offset: 1px;
 }
 
-.edit-pdf-canvas__new-text-el-handle {
-  position: absolute;
-  right: -6px;
-  bottom: -6px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  cursor: nwse-resize;
+.edit-pdf-canvas__new-text-el--editing {
+  z-index: 3;
+  cursor: text;
+  outline: 1px dashed var(--color-accent);
+  outline-offset: 1px;
 }
 
-.edit-pdf-canvas__new-text-el p {
-  margin: 0;
+/* After --selected/--editing so it wins: the box runs past the page bottom
+   and Run will refuse it. */
+.edit-pdf-canvas__new-text-el--off-page {
+  outline: 2px solid var(--color-destructive);
+  outline-offset: 1px;
+}
+
+/* Added text is resized by width only; the height follows the text. */
+.edit-pdf-canvas__new-text-el-handle {
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--color-accent);
+  cursor: ew-resize;
+  z-index: 1;
+}
+
+.edit-pdf-canvas__new-text-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  overflow: hidden;
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.2;
+  display: block;
+  pointer-events: none;
 }
 
 .edit-pdf-canvas__text-edit-el {
@@ -975,24 +992,23 @@ h1 {
   pointer-events: none;
 }
 
-.edit-pdf-canvas__new-text-editor {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-}
-
+/* Sized and fonted inline to the page scale (NewTextBox) so it wraps like
+   the layout: no border, no extra padding, no kerning. */
 .edit-pdf-canvas__new-text-textarea {
-  flex: 1;
+  position: absolute;
+  left: 0;
   width: 100%;
-  height: 100%;
+  margin: 0;
+  border: none;
+  outline: none;
+  background: transparent;
   resize: none;
-  border: 1px solid var(--color-accent);
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.9);
-  padding: 2px 4px;
+  overflow: hidden;
   box-sizing: border-box;
-  line-height: 1.2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-kerning: none;
+  caret-color: auto;
 }
 
 .edit-pdf-canvas__run-editor-inline {

@@ -19,7 +19,14 @@ import {
   Eraser,
 } from "@phosphor-icons/react";
 import { downloadUrl, fetchTextRuns, uploadFile } from "../api";
-import { shiftForPaste } from "../editElementsState";
+import {
+  finishTextEdit,
+  isOffPage,
+  patchElement,
+  placeNewText,
+  shiftForPaste,
+  shouldEndTextEdit,
+} from "../editElementsState";
 import {
   clampMove,
   elementBounds,
@@ -28,6 +35,8 @@ import {
   rectsIntersect,
   unionBounds,
 } from "../editGeometry";
+import { minBoxWidthPt, pxPerPt } from "../textLayout";
+import NewTextBox, { isInsideTextEditKeep } from "./NewTextBox";
 import PageScrollViewer, { DEFAULT_MAX_SIZE as PAGE_THUMBNAIL_MAX_SIZE } from "./PageScrollViewer";
 
 const MODES = [
@@ -42,18 +51,6 @@ const MODES = [
 ];
 
 const FAMILY_OPTIONS = ["helvetica", "times", "courier"];
-
-const NEW_TEXT_DEFAULT_WIDTH = 0.25;
-const NEW_TEXT_DEFAULT_HEIGHT = 0.08;
-const NEW_TEXT_DEFAULTS = {
-  family: "helvetica",
-  bold: false,
-  italic: false,
-  underline: false,
-  size: 14,
-  color: "#1f2937",
-  align: "left",
-};
 
 function newTextFontFamilyCss(family) {
   if (family === "times") return '"Times New Roman", Times, serif';
@@ -102,69 +99,6 @@ function closestBase14Family(fontName) {
   if (lowered.includes("times") || lowered.includes("serif") || lowered.includes("georgia")) return "times";
   if (lowered.includes("courier") || lowered.includes("mono") || lowered.includes("consolas")) return "courier";
   return "helvetica";
-}
-
-// Rough width-per-character estimate for the three base-14 families this
-// tool supports, used only to enforce a REASONABLE minimum box size client-
-// side — the backend's own _wrap_text_lines (using the real font metrics)
-// is still what actually determines final layout at Run time. This doesn't
-// need to be exact, just conservative enough that the box the user is
-// allowed to shrink to always fits what they typed.
-const AVG_CHAR_WIDTH_FACTOR = { helvetica: 0.55, times: 0.5, courier: 0.6 };
-
-// A reference page long-edge (in PDF points) used ONLY to convert the pixel
-// estimate above into a page fraction. The frontend has no way to learn a
-// PDF's actual point dimensions (the backend never sends them — thumbnails
-// are rasterized to fit PAGE_THUMBNAIL_MAX_SIZE px and nothing else is
-// exposed), so converting a points-based estimate straight through the
-// on-screen CSS-rendered page rect is wrong on two counts: (1) that rect's
-// size tracks the browser window/layout, not the PDF, so the floor would
-// silently vary with window width; (2) for a typical Letter/A4 page — whose
-// point dimensions (~595-842pt) are much smaller than the ~1800px thumbnail
-// they're rasterized to — dividing by the CSS rect instead of the true point
-// size undershoots the real minimum by roughly 2x, verified empirically to
-// be enough to drop an entire line of text from the exported PDF. Anchoring
-// to the thumbnail's own natural pixel size (fixed by the backend, immune to
-// CSS layout) and US Letter's 792pt long edge — the smaller of the two
-// common page standards, so this stays conservative for A4 too — fixes both
-// problems for the overwhelming majority of real documents; it's still an
-// approximation for unusually large/small custom page sizes, but a
-// conservative one (see estimateMinTextBoxFraction below).
-const TYPICAL_PAGE_LONG_EDGE_PT = 792;
-
-function estimateMinTextBoxSize(text, family, size) {
-  const charWidth = size * (AVG_CHAR_WIDTH_FACTOR[family] ?? 0.55);
-  const lines = text.split("\n").flatMap((paragraph) => {
-    const words = paragraph.split(" ");
-    // Longest single word sets the minimum WIDTH (a box narrower than its
-    // longest word can't usefully wrap at all); count of words roughly
-    // approximates how many lines a very narrow box would need.
-    return words;
-  });
-  const longestWordChars = Math.max(1, ...lines.map((w) => w.length));
-  const minWidthPx = longestWordChars * charWidth;
-  const lineHeight = size * 1.2;
-  const paragraphCount = text.split("\n").length;
-  const minHeightPx = Math.max(lineHeight, paragraphCount * lineHeight);
-  return { minWidthPx, minHeightPx };
-}
-
-// Converts estimateMinTextBoxSize's points-based estimate into a page
-// fraction via the page thumbnail's own natural (raster) pixel size, which —
-// unlike the CSS-rendered page rect — is fixed by the backend independent of
-// browser window width and was itself derived from the real page dimensions
-// (scaled so the longer edge is PAGE_THUMBNAIL_MAX_SIZE px). See
-// TYPICAL_PAGE_LONG_EDGE_PT above for why a reference point size is needed
-// and why it's biased conservative. Returns null if the thumbnail image
-// isn't available/loaded yet, so callers can fall back to a fixed floor.
-function estimateMinTextBoxFraction(text, family, size, pageImg) {
-  if (!pageImg || !pageImg.naturalWidth || !pageImg.naturalHeight) return null;
-  const { minWidthPx, minHeightPx } = estimateMinTextBoxSize(text, family, size);
-  const pxPerPoint = PAGE_THUMBNAIL_MAX_SIZE / TYPICAL_PAGE_LONG_EDGE_PT;
-  return {
-    minWidthFraction: (minWidthPx * pxPerPoint) / pageImg.naturalWidth,
-    minHeightFraction: (minHeightPx * pxPerPoint) / pageImg.naturalHeight,
-  };
 }
 
 function segmentsEqualStyle(a, b) {
@@ -296,8 +230,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   const [pageRotations, setPageRotations] = useState({}); // { [pageNumber]: rotationDegrees }
   // Null when no run is being edited. { page, runIndex, phase: "type" |
   // "style", segments: [{text, family, bold, italic, size}, ...], selection:
-  // {start, end} | null } while the inline editor is open — mirrors
-  // textDraft's null-object pattern below. This task only ever produces
+  // {start, end} | null } while the inline editor is open. This task only ever produces
   // phase "type" with a single-element segments array; Task 3 makes phase
   // "style" and multi-element segments reachable.
   const [runEditor, setRunEditor] = useState(null);
@@ -330,8 +263,15 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   const [highlightDragPage, setHighlightDragPage] = useState(null);
   const [highlightDragStart, setHighlightDragStart] = useState(null);
   const [highlightDragCurrent, setHighlightDragCurrent] = useState(null);
-  const [textDraft, setTextDraft] = useState(null);
-  const textDraftAreaRef = useRef(null);
+  // Add Text edit session: the element is edited in place in `elements`.
+  // textEditRef holds { id, snapshot } — `snapshot` is `elements` from just
+  // before the session began, pushed as ONE undo step when it ends.
+  const [editingTextId, setEditingTextId] = useState(null);
+  const textEditRef = useRef(null);
+  // The mousedown that ended a session, so the same press doesn't also place
+  // a new box on the stage.
+  const endedTextEditEventRef = useRef(null);
+  const [, setViewportTick] = useState(0); // re-measure px-per-pt while editing after a window resize
   const imageFileInputRef = useRef(null);
   const pendingImageDropRef = useRef(null);
   const dragRef = useRef(null);
@@ -344,10 +284,6 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   useEffect(() => {
     elementsRef.current = elements;
   }, [elements]);
-
-  useEffect(() => {
-    if (textDraft) textDraftAreaRef.current?.focus();
-  }, [textDraft?.id]);
 
   useEffect(() => {
     if (runEditor) runEditorInputRef.current?.focus();
@@ -384,7 +320,32 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     setMarquee(null);
     setErasingIds([]);
     erasingRef.current = null;
+    // Switching tools ends an Add Text edit session (keyboard activation of a
+    // mode button never reaches the outside-mousedown listener below).
+    endTextEdit({ select: false });
   }, [activeMode]);
+
+  // An Add Text session ends on a press outside the box and the properties
+  // panel (see shouldEndTextEdit). Capture phase, so presses whose handlers
+  // stop propagation — and the Run button outside this component — count.
+  useEffect(() => {
+    if (!editingTextId) return;
+    function handleDocumentMouseDown(e) {
+      if (shouldEndTextEdit({ type: "mousedown", target: e.target }, isInsideTextEditKeep)) {
+        endedTextEditEventRef.current = e;
+        endTextEdit();
+      }
+    }
+    function handleResize() {
+      setViewportTick((t) => t + 1);
+    }
+    document.addEventListener("mousedown", handleDocumentMouseDown, true);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      document.removeEventListener("mousedown", handleDocumentMouseDown, true);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [editingTextId]);
 
   // Phase-"style" close-on-outside-click. Attached only while phase ===
   // "style" (phase "type" keeps using onBlur/handleRunEditorBlur below,
@@ -476,7 +437,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     }
 
     function handleKeyDown(e) {
-      if (textDraft || runEditor || isTypingTarget(document.activeElement)) return;
+      if (editingTextId || runEditor || isTypingTarget(document.activeElement)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       if (!ctrl && multiIds.length > 0) {
         const members = elements.filter((item) => multiIds.includes(item.id));
@@ -564,7 +525,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [elements, selectedId, multiIds, textDraft, runEditor, runs, pageRotations]);
+  }, [elements, selectedId, multiIds, editingTextId, runEditor, runs, pageRotations]);
 
   if (!fileId || !pageCount) return null;
 
@@ -573,6 +534,47 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     setHistoryVersion((v) => v + 1);
     setElements(next);
     onChange(next);
+  }
+
+  // Sets elements and its ref together, so an edit-session handler running
+  // later in the same event (before React re-renders) sees the new list.
+  function setElementsNow(next) {
+    elementsRef.current = next;
+    setElements(next);
+  }
+
+  function startTextEdit(el) {
+    if (textEditRef.current?.id === el.id) return;
+    endTextEdit({ select: false });
+    textEditRef.current = { id: el.id, snapshot: elementsRef.current };
+    setEditingTextId(el.id);
+    setSelectedId(el.id);
+  }
+
+  // Typing and style changes during a session patch the element in place.
+  // No history entry (the session is one undo step), but the parent sees
+  // every change, so a Run always sends what is on screen.
+  function patchEditingText(patch) {
+    const session = textEditRef.current;
+    if (!session) return;
+    const next = patchElement(elementsRef.current, session.id, patch, pageSizes);
+    setElementsNow(next);
+    onChange(next);
+  }
+
+  function endTextEdit({ select = true } = {}) {
+    const session = textEditRef.current;
+    if (!session) return;
+    textEditRef.current = null;
+    setEditingTextId(null);
+    const { elements: next, undoSnapshot } = finishTextEdit(elementsRef.current, session.id, session.snapshot);
+    if (undoSnapshot) {
+      historyRef.current = { undoStack: [...historyRef.current.undoStack, undoSnapshot], redoStack: [] };
+      setHistoryVersion((v) => v + 1);
+    }
+    setElementsNow(next);
+    onChange(next);
+    if (select) setSelectedId(next.some((e) => e.id === session.id) ? session.id : null);
   }
 
   function updateSelectedElementStyle(type, patch) {
@@ -671,6 +673,13 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   }
 
   function removeElement(id) {
+    if (textEditRef.current?.id === id) {
+      // Emptied, the session end removes it with the right undo step (none
+      // for a box placed in this same session).
+      setElementsNow(elementsRef.current.map((el) => (el.id === id ? { ...el, text: "" } : el)));
+      endTextEdit();
+      return;
+    }
     commitElements(elements.filter((el) => el.id !== id));
     // Otherwise selectedId keeps pointing at a deleted element.
     if (selectedId === id) setSelectedId(null);
@@ -857,8 +866,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     groupDragRef.current = {
       start: point,
       pageRef,
-      members: elements.filter((el) => multiIds.includes(el.id)),
-      snapshot: elements,
+      members: elementsRef.current.filter((el) => multiIds.includes(el.id)),
+      snapshot: elementsRef.current,
       result: null,
     };
     window.addEventListener("mousemove", handleGroupDragMove);
@@ -1012,59 +1021,23 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   }
 
   function handleNewTextStageClick(pageNumber, pageRef, e) {
-    if (textDraft) return; // an editor is already open — closing it happens via blur, not another placement in the same click
-    // The browser's own mousedown default action clears focus shortly after
-    // this handler returns (since the stage div itself isn't focusable),
-    // racing the effect below that focuses the new textarea and winning —
-    // the textarea gets focus then loses it a fraction of a millisecond
-    // later, firing the wrapper's onBlur and discarding the just-placed,
-    // still-empty draft before the user can type. Suppressing the default
-    // action here stops the browser from clearing focus so the effect's
-    // focus() call sticks.
+    // A press that just ended a session (or lands while one is open) does
+    // not also place a new box.
+    if (textEditRef.current || endedTextEditEventRef.current === e.nativeEvent) return;
+    // The browser's own mousedown default action would clear focus right
+    // after this handler (the stage isn't focusable), racing the new
+    // textarea's focus() and ending the fresh session before any typing.
     e.preventDefault();
     const point = pointFromEvent(pageRef, e);
     if (!point) return;
-    const width = NEW_TEXT_DEFAULT_WIDTH;
-    const height = NEW_TEXT_DEFAULT_HEIGHT;
-    const x = Math.min(Math.max(point.x - width / 2, 0), 1 - width);
-    const y = Math.min(Math.max(point.y - height / 2, 0), 1 - height);
-    setTextDraft({ id: null, page: pageNumber, x, y, width, height, text: "", ...NEW_TEXT_DEFAULTS });
-  }
-
-  function commitTextDraft() {
-    const draft = textDraft;
-    setTextDraft(null);
-    if (!draft || !draft.text.trim()) return; // empty placements are discarded, not saved
-    const { id, ...rest } = draft;
-    const newEl = { id: id ?? newElementId(), type: "new_text", ...rest };
-    const next = id ? elements.map((el) => (el.id === id ? newEl : el)) : [...elements, newEl];
-    commitElements(next);
-  }
-
-  function openTextDraftForEdit(el) {
-    const { id, ...rest } = el;
-    setTextDraft({ id, ...rest });
-  }
-
-  function handleTextDraftBlur(e) {
-    if (!e.currentTarget.contains(e.relatedTarget)) {
-      commitTextDraft();
-    }
-  }
-
-  function handleTextDraftKeyDown(e) {
-    const ctrl = e.ctrlKey || e.metaKey;
-    if (!ctrl) return;
-    if (e.key === "b" || e.key === "B") {
-      e.preventDefault();
-      setTextDraft((d) => ({ ...d, bold: !d.bold }));
-    } else if (e.key === "i" || e.key === "I") {
-      e.preventDefault();
-      setTextDraft((d) => ({ ...d, italic: !d.italic }));
-    } else if (e.key === "u" || e.key === "U") {
-      e.preventDefault();
-      setTextDraft((d) => ({ ...d, underline: !d.underline }));
-    }
+    const id = newElementId();
+    const before = elementsRef.current;
+    const next = placeNewText(before, { id, page: pageNumber, point, style: {} }, pageSizes);
+    if (next === before) return; // page size not loaded yet
+    textEditRef.current = { id, snapshot: before };
+    setElementsNow(next);
+    setEditingTextId(id);
+    setSelectedId(id);
   }
 
   function startElementDrag(pageRef, el, mode, e, options = {}) {
@@ -1072,7 +1045,9 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     const point = pointFromEvent(pageRef, e);
     if (!point) return;
     dragRef.current = {
-      id: el.id, mode, start: point, startElement: { ...el }, startElementsSnapshot: elements, moved: false,
+      // elementsRef, not `elements`: an edit session ended by this same press
+      // has already updated the ref, but not yet this render's closure.
+      id: el.id, mode, start: point, startElement: { ...el }, startElementsSnapshot: elementsRef.current, moved: false,
       lockAspect: options.lockAspect ?? false, pageRef,
     };
     window.addEventListener("mousemove", handleElementDragMove);
@@ -1092,6 +1067,12 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     let updated;
     if (drag.mode === "move") {
       updated = moveElement(startElement, dx, dy);
+    } else if (drag.mode === "resize-width" && startElement.type === "new_text") {
+      // Width only; the height follows from the layout (patchElement).
+      const pageSize = pageSizes[startElement.page];
+      const minWidth = pageSize ? minBoxWidthPt(startElement) / pageSize.w : 0.05;
+      const width = Math.min(Math.max(minWidth, startElement.width + dx), 1 - startElement.x);
+      updated = patchElement([startElement], startElement.id, { width }, pageSizes)[0];
     } else if (drag.mode === "resize-width") {
       const width = Math.min(Math.max(0.05, startElement.width + dx), 1 - startElement.x);
       updated = { ...startElement, width };
@@ -1116,22 +1097,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
       const height = width * aspect;
       updated = { ...startElement, width, height };
     } else {
-      let minWidth = 0.05;
-      let minHeight = 0.03;
-      if (startElement.type === "new_text") {
-        // Convert the estimated pixel minimums into page fractions via the
-        // thumbnail's natural (raster) size — see estimateMinTextBoxFraction
-        // for why that, not this drag's on-screen CSS rect, is the right
-        // denominator: the CSS rect scales with the browser window, while
-        // the thumbnail's raster size is fixed by the backend and actually
-        // tracks the PDF's own point dimensions.
-        const pageImg = drag.pageRef.current?.querySelector("img");
-        const estimate = estimateMinTextBoxFraction(startElement.text, startElement.family, startElement.size, pageImg);
-        if (estimate) {
-          minWidth = Math.max(0.05, estimate.minWidthFraction);
-          minHeight = Math.max(0.03, estimate.minHeightFraction);
-        }
-      }
+      const minWidth = 0.05;
+      const minHeight = 0.03;
       const width = Math.min(Math.max(minWidth, startElement.width + dx), 1 - startElement.x);
       const height = Math.min(Math.max(minHeight, startElement.height + dy), 1 - startElement.y);
       updated = { ...startElement, width, height };
@@ -1179,9 +1146,11 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
       const y = Math.min(Math.max(el.y + dy, 0), 1 - el.height);
       return { id: el.id, type: el.type, page: el.page, run_index: el.run_index, segments: el.segments, x, y };
     }
-    // x/y/width/height (image, new_text) — text_edit has its own branch above
-    const x = Math.min(Math.max(el.x + dx, 0), 1 - el.width);
-    const y = Math.min(Math.max(el.y + dy, 0), 1 - el.height);
+    // x/y/width/height (image, new_text) — text_edit has its own branch above.
+    // The top/left edge wins over the far edge, so a text box taller than
+    // the page (drawn as off-page) is never pushed above its top.
+    const x = Math.max(Math.min(el.x + dx, 1 - el.width), 0);
+    const y = Math.max(Math.min(el.y + dy, 1 - el.height), 0);
     return { ...el, x, y };
   }
 
@@ -1192,11 +1161,17 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || !drag.moved) return;
-    historyRef.current = { undoStack: [...historyRef.current.undoStack, drag.startElementsSnapshot], redoStack: [] };
-    setHistoryVersion((v) => v + 1);
     const finalElements = drag.latestElement
       ? elementsRef.current.map((el) => (el.id === drag.id ? drag.latestElement : el))
       : elementsRef.current;
+    if (textEditRef.current?.id === drag.id) {
+      // Resizing the box being edited is part of its edit session's single
+      // undo step, pushed when the session ends.
+      elementsRef.current = finalElements;
+    } else {
+      historyRef.current = { undoStack: [...historyRef.current.undoStack, drag.startElementsSnapshot], redoStack: [] };
+      setHistoryVersion((v) => v + 1);
+    }
     onChange(finalElements);
   }
 
@@ -1640,51 +1615,36 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   }
 
   function renderNewTextElement(el, pageRef) {
+    const editing = el.id === editingTextId;
+    const pageSize = pageSizes[el.page];
     return (
-      <div
-        className={
-          el.id === selectedId
-            ? "edit-pdf-canvas__new-text-el edit-pdf-canvas__new-text-el--selected"
-            : "edit-pdf-canvas__new-text-el"
-        }
-        style={{ left: `${el.x * 100}%`, top: `${el.y * 100}%`, width: `${el.width * 100}%`, height: `${el.height * 100}%` }}
+      <NewTextBox
+        el={el}
+        pageSize={pageSize}
+        pxPerPt={pxPerPt(pageRef.current?.getBoundingClientRect().width, pageSize)}
+        selected={el.id === selectedId}
+        editing={editing}
+        offPage={isOffPage(el)}
+        onText={(text) => patchEditingText({ text })}
+        onPatch={patchEditingText}
+        onFinish={() => endTextEdit()}
         onMouseDown={(e) => {
           setSelectedId(el.id);
           startElementDrag(pageRef, el, "move", e);
         }}
-        onClick={(e) => e.stopPropagation()}
+        onResizeMouseDown={(e) => {
+          // Keep the caret in the textarea while resizing the box being edited.
+          if (editing) e.preventDefault();
+          startElementDrag(pageRef, el, "resize-width", e);
+        }}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          openTextDraftForEdit(el);
+          startTextEdit(el);
         }}
+        onRemove={() => removeElement(el.id)}
       >
-        <p
-          style={{
-            fontFamily: newTextFontFamilyCss(el.family),
-            fontWeight: el.bold ? "bold" : "normal",
-            fontStyle: el.italic ? "italic" : "normal",
-            textDecoration: el.underline ? "underline" : "none",
-            color: el.color,
-            fontSize: `${el.size}px`,
-            textAlign: el.align,
-          }}
-        >
-          {el.text}
-        </p>
-        <div
-          className="edit-pdf-canvas__new-text-el-handle"
-          onMouseDown={(e) => startElementDrag(pageRef, el, "resize", e, { lockAspect: false })}
-        />
-        <button
-          type="button"
-          className="edit-pdf-canvas__box-remove"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={() => removeElement(el.id)}
-          aria-label="Remove this text box"
-        >
-          <X size={12} weight="bold" />
-        </button>
-      </div>
+        {editing && renderNewTextStyleBar(el)}
+      </NewTextBox>
     );
   }
 
@@ -1728,97 +1688,76 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     return null;
   }
 
-  function renderTextDraftEditor(pageRef) {
+  // The editing box's own style bar (Task 7 replaces it with the side
+  // panel). Every control patches the element in place.
+  function renderNewTextStyleBar(el) {
     return (
-      <div
-        className="edit-pdf-canvas__new-text-editor"
-        style={{ left: `${textDraft.x * 100}%`, top: `${textDraft.y * 100}%`, width: `${textDraft.width * 100}%`, height: `${textDraft.height * 100}%` }}
-        onMouseDown={(e) => e.stopPropagation()}
-        onBlur={handleTextDraftBlur}
-      >
-        <textarea
-          ref={textDraftAreaRef}
-          className="edit-pdf-canvas__new-text-textarea"
-          value={textDraft.text}
-          onChange={(e) => setTextDraft((d) => ({ ...d, text: e.target.value }))}
-          onKeyDown={handleTextDraftKeyDown}
-          style={{
-            fontFamily: newTextFontFamilyCss(textDraft.family),
-            fontWeight: textDraft.bold ? "bold" : "normal",
-            fontStyle: textDraft.italic ? "italic" : "normal",
-            textDecoration: textDraft.underline ? "underline" : "none",
-            color: textDraft.color,
-            fontSize: `${textDraft.size}px`,
-            textAlign: textDraft.align,
-          }}
+      <div className="edit-pdf-canvas__new-text-style-bar">
+        <select
+          value={el.family}
+          onChange={(e) => patchEditingText({ family: e.target.value })}
+        >
+          {FAMILY_OPTIONS.map((f) => (
+            <option key={f} value={f}>
+              {f}
+            </option>
+          ))}
+        </select>
+        <input
+          type="number"
+          min={1}
+          value={el.size}
+          onChange={(e) => patchEditingText({ size: Number(e.target.value) })}
         />
-        <div className="edit-pdf-canvas__new-text-style-bar">
-          <select
-            value={textDraft.family}
-            onChange={(e) => setTextDraft((d) => ({ ...d, family: e.target.value }))}
-          >
-            {FAMILY_OPTIONS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            min={1}
-            value={textDraft.size}
-            onChange={(e) => setTextDraft((d) => ({ ...d, size: Number(e.target.value) }))}
-          />
-          <button
-            type="button"
-            className={textDraft.bold ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-            onClick={() => setTextDraft((d) => ({ ...d, bold: !d.bold }))}
-            aria-label="Bold"
-          >
-            <TextB size={14} weight="bold" />
-          </button>
-          <button
-            type="button"
-            className={textDraft.italic ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-            onClick={() => setTextDraft((d) => ({ ...d, italic: !d.italic }))}
-            aria-label="Italic"
-          >
-            <TextItalic size={14} weight="bold" />
-          </button>
-          <button
-            type="button"
-            className={textDraft.underline ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-            onClick={() => setTextDraft((d) => ({ ...d, underline: !d.underline }))}
-            aria-label="Underline"
-          >
-            <TextAUnderline size={14} weight="bold" />
-          </button>
-          {renderColorOptions(MARKUP_COLORS, textDraft.color, (c) => setTextDraft((d) => ({ ...d, color: c })))}
-          <button
-            type="button"
-            className={textDraft.align === "left" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-            onClick={() => setTextDraft((d) => ({ ...d, align: "left" }))}
-            aria-label="Align left"
-          >
-            <TextAlignLeft size={14} weight="bold" />
-          </button>
-          <button
-            type="button"
-            className={textDraft.align === "center" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-            onClick={() => setTextDraft((d) => ({ ...d, align: "center" }))}
-            aria-label="Align center"
-          >
-            <TextAlignCenter size={14} weight="bold" />
-          </button>
-          <button
-            type="button"
-            className={textDraft.align === "right" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-            onClick={() => setTextDraft((d) => ({ ...d, align: "right" }))}
-            aria-label="Align right"
-          >
-            <TextAlignRight size={14} weight="bold" />
-          </button>
-        </div>
+        <button
+          type="button"
+          className={el.bold ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
+          onClick={() => patchEditingText({ bold: !el.bold })}
+          aria-label="Bold"
+        >
+          <TextB size={14} weight="bold" />
+        </button>
+        <button
+          type="button"
+          className={el.italic ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
+          onClick={() => patchEditingText({ italic: !el.italic })}
+          aria-label="Italic"
+        >
+          <TextItalic size={14} weight="bold" />
+        </button>
+        <button
+          type="button"
+          className={el.underline ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
+          onClick={() => patchEditingText({ underline: !el.underline })}
+          aria-label="Underline"
+        >
+          <TextAUnderline size={14} weight="bold" />
+        </button>
+        {renderColorOptions(MARKUP_COLORS, el.color, (c) => patchEditingText({ color: c }))}
+        <button
+          type="button"
+          className={el.align === "left" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
+          onClick={() => patchEditingText({ align: "left" })}
+          aria-label="Align left"
+        >
+          <TextAlignLeft size={14} weight="bold" />
+        </button>
+        <button
+          type="button"
+          className={el.align === "center" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
+          onClick={() => patchEditingText({ align: "center" })}
+          aria-label="Align center"
+        >
+          <TextAlignCenter size={14} weight="bold" />
+        </button>
+        <button
+          type="button"
+          className={el.align === "right" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
+          onClick={() => patchEditingText({ align: "right" })}
+          aria-label="Align right"
+        >
+          <TextAlignRight size={14} weight="bold" />
+        </button>
       </div>
     );
   }
@@ -2061,7 +2000,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
       >
         {elements
           .filter((el) => {
-            if (el.page !== pageNumber || el.id === textDraft?.id || erasingIds.includes(el.id)) return false;
+            if (el.page !== pageNumber || erasingIds.includes(el.id)) return false;
             if (el.type === "text_edit" && runEditor && runEditor.page === el.page && runEditor.runIndex === el.run_index) {
               return false;
             }
@@ -2131,8 +2070,6 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
             }}
           />
         )}
-
-        {textDraft && textDraft.page === pageNumber && <>{renderTextDraftEditor(pageRef)}</>}
 
         {activeMode === "text" &&
           runs.filter((r) => r.page === pageNumber).map((run) => renderTextRun(run, pageNumber))}

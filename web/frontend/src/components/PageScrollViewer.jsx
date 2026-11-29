@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { thumbnailUrl } from "../api";
 
-// Exported so callers that need to reason about the thumbnail's actual raster
-// resolution (e.g. EditPdfCanvas's Add Text minimum-size floor, which has to
-// convert a font-size-in-points estimate into a page fraction) can stay in
-// sync with the value actually used here instead of duplicating the literal.
+// Exported so callers that request thumbnails at the same raster size (e.g.
+// EditPdfCanvas) stay in sync with the value used here instead of
+// duplicating the literal.
 export const DEFAULT_MAX_SIZE = 1800;
 
 export default function PageScrollViewer({ fileId, pageCount, maxSize = DEFAULT_MAX_SIZE, renderPageOverlay, className = "" }) {

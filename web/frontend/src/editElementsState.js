@@ -135,3 +135,17 @@ export function isOffPage(el) {
   if (el.type !== "new_text" && el.type !== "image") return false;
   return el.y + el.height > 1 + 1e-9;
 }
+
+// Whether an Add Text edit session ends. `event` is either
+// { type: "blur", relatedTarget } (focus leaving the editor) or
+// { type: "mousedown", target } (a pointer press anywhere on the document).
+// `isInside(node)` says whether a node belongs to the editing box or the
+// properties panel. A blur with no related target is what a native colour
+// dialog (or switching windows) causes, so it keeps the session; so does
+// any native colour input, which can open that dialog.
+export function shouldEndTextEdit(event, isInside) {
+  const node = event.type === "blur" ? event.relatedTarget : event.target;
+  if (!node) return false;
+  if (node.tagName === "INPUT" && String(node.type).toLowerCase() === "color") return false;
+  return !isInside(node);
+}
