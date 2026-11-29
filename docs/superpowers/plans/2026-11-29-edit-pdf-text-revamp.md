@@ -320,3 +320,17 @@ x: left `PADDING`, center `PADDING + (avail - width) / 2`, right `PADDING + avai
 - [ ] **Step 2: Changelog**: add a top `## Unreleased` section in the existing style (no version number): added text matches the export, auto-grows, prints curly quotes/dashes/€, full styling + properties panel in both apps, Duplicate, line spacing, border/background, snap guides; Fixed: the three reported bugs (bug 3 marked per Task 4 findings).
 - [ ] **Step 3: Full verification**: `venv/Scripts/python.exe -m pytest -q`, `npm --prefix web/frontend test`, `npm --prefix web/frontend run build` — all PASS; record counts.
 - [ ] **Step 4: Commit** `docs: changelog for the Edit PDF added-text revamp` (tests committed with Step 1 as `test: end-to-end export checks for moved, resized and restyled added text`).
+
+---
+
+## Bug 3 findings (Task 4, 2026-11-29)
+
+Setup: web dev server (Vite 5173 + backend 8756), viewport 1600×1000, one-page Letter PDF; Run request bodies captured by wrapping `window.fetch`.
+
+- **(a) place → type → size 24 in the draft bar → click away → drag → Run:** payload `size: 24`, moved `x/y`. Not reproduced.
+- **(b) reopen → size 36 → Run while the editor is still open:** payload `size: 36`, same position. Not reproduced (blur commits before Run's click).
+- **(c) focus leaves the native colour input with no related target** (what a native picker dialog can do): the draft editor commits and unmounts at once (`afterBlurEditorOpen: false`, colour input detached), so a colour chosen in the picker afterwards is lost. A real "style resets" path, but for colour, not size/position.
+- **Scale:** the page renders at 1368.8 CSS px for 612 pt (2.237 px/pt), while added text renders at `size` CSS px — the exported text is ~2.24× larger relative to the page than the preview, so it wraps differently and (before Task 2) lost lines past the box. This is the likeliest source of "the output doesn't match what I set".
+- Paths (d) double-click after a small drag and (e) undo/redo were not needed beyond the time box; the code they exercise (`textDraft`, `commitTextDraft`) is deleted by Task 6.
+
+Verdict: the reported size/position reset is **unconfirmed**. Guards: Task 5's `reported steps` test; Task 6 must keep an edit session open when focus moves to the properties panel or a native colour input (path c), with a test for it.
