@@ -9,6 +9,7 @@ import {
   placeNewText,
   shiftForPaste,
   shouldEndTextEdit,
+  shouldPlaceNewText,
 } from "./editElementsState";
 import { derivedHeightFraction } from "./textLayout";
 
@@ -196,5 +197,29 @@ describe("shouldEndTextEdit (bug 3 path c)", () => {
     expect(shouldEndTextEdit({ type: "mousedown", target: outside }, isInside)).toBe(true);
     expect(shouldEndTextEdit({ type: "mousedown", target: box }, isInside)).toBe(false);
     expect(shouldEndTextEdit({ type: "mousedown", target: panelSelect }, isInside)).toBe(false);
+  });
+});
+
+describe("shouldPlaceNewText", () => {
+  const press = { onEmptyPage: true, sessionOpen: false, endedSessionThisPress: false, clickCount: 1 };
+
+  it("places on a single press on empty page with no session open", () => {
+    expect(shouldPlaceNewText(press)).toBe(true);
+  });
+
+  it("never places from a press inside a box, its style bar or another element", () => {
+    expect(shouldPlaceNewText({ ...press, onEmptyPage: false })).toBe(false);
+  });
+
+  it("does not place while a session is open or from the press that ended one", () => {
+    expect(shouldPlaceNewText({ ...press, sessionOpen: true })).toBe(false);
+    expect(shouldPlaceNewText({ ...press, endedSessionThisPress: true })).toBe(false);
+  });
+
+  it("does not place from the later presses of a double or triple click (B1)", () => {
+    // Press 1 of a multi-click outside ends the session; presses 2 and 3
+    // must not then drop a new box where the style bar used to be.
+    expect(shouldPlaceNewText({ ...press, clickCount: 2 })).toBe(false);
+    expect(shouldPlaceNewText({ ...press, clickCount: 3 })).toBe(false);
   });
 });

@@ -26,6 +26,7 @@ import {
   placeNewText,
   shiftForPaste,
   shouldEndTextEdit,
+  shouldPlaceNewText,
 } from "../editElementsState";
 import {
   clampMove,
@@ -1021,9 +1022,13 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   }
 
   function handleNewTextStageClick(pageNumber, pageRef, e) {
-    // A press that just ended a session (or lands while one is open) does
-    // not also place a new box.
-    if (textEditRef.current || endedTextEditEventRef.current === e.nativeEvent) return;
+    const place = shouldPlaceNewText({
+      onEmptyPage: e.target === e.currentTarget,
+      sessionOpen: Boolean(textEditRef.current),
+      endedSessionThisPress: endedTextEditEventRef.current === e.nativeEvent,
+      clickCount: e.detail,
+    });
+    if (!place) return;
     // The browser's own mousedown default action would clear focus right
     // after this handler (the stage isn't focusable), racing the new
     // textarea's focus() and ending the fresh session before any typing.

@@ -149,3 +149,12 @@ export function shouldEndTextEdit(event, isInside) {
   if (node.tagName === "INPUT" && String(node.type).toLowerCase() === "color") return false;
   return !isInside(node);
 }
+
+// Whether a press on the Add Text stage places a new box. Only a single
+// press (clickCount = the mousedown's `detail`) straight on empty page does:
+// never one inside a box, its style bar or another element, never while a
+// session is open or from the press that just ended one, and never the
+// second/third press of a multi-click (whose first press ended a session).
+export function shouldPlaceNewText({ onEmptyPage, sessionOpen, endedSessionThisPress, clickCount }) {
+  return onEmptyPage && !sessionOpen && !endedSessionThisPress && clickCount <= 1;
+}
