@@ -4,7 +4,7 @@ import { shouldEndTextEdit } from "../editElementsState";
 import { PADDING_PT, layoutText } from "../textLayout";
 
 // Marks everything that belongs to the open Add Text edit session: the box
-// being edited (with its style bar) and the properties panel. Pressing or
+// being edited and the properties panel. Pressing or
 // focusing anything carrying it keeps the session open.
 export const TEXT_EDIT_KEEP_ATTR = "data-text-edit-keep";
 
@@ -40,7 +40,6 @@ export default function NewTextBox({
   onResizeMouseDown,
   onDoubleClick,
   onRemove,
-  children,
 }) {
   const textareaRef = useRef(null);
 
@@ -202,7 +201,6 @@ export default function NewTextBox({
       >
         <X size={12} weight="bold" />
       </button>
-      {children}
     </div>
   );
 }

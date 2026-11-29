@@ -114,7 +114,9 @@ export function finishTextEdit(elements, id, snapshot) {
   if (!(el.text ?? "").trim()) {
     return { elements: elements.filter((e) => e.id !== id), undoSnapshot: before ? snapshot : null };
   }
-  if (before && deepEqual(before, el)) return { elements, undoSnapshot: null };
+  // Bring to front / send to back during the session only moves the box.
+  const sameOrder = snapshot.indexOf(before) === elements.indexOf(el);
+  if (before && deepEqual(before, el) && sameOrder) return { elements, undoSnapshot: null };
   return { elements, undoSnapshot: snapshot };
 }
 

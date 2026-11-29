@@ -8,10 +8,6 @@ import {
   TextAa,
   TextB,
   TextItalic,
-  TextAUnderline,
-  TextAlignLeft,
-  TextAlignCenter,
-  TextAlignRight,
   X,
   ArrowUUpLeft,
   ArrowUUpRight,
@@ -20,6 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { downloadUrl, fetchTextRuns, uploadFile } from "../api";
 import {
+  NEW_TEXT_DEFAULTS,
   finishTextEdit,
   isOffPage,
   patchElement,
@@ -37,8 +34,10 @@ import {
   unionBounds,
 } from "../editGeometry";
 import { minBoxWidthPt, pxPerPt } from "../textLayout";
+import { FAMILY_OPTIONS, MARKUP_COLORS, isNoopPatch, propertiesPanelTarget, textBoxWarning } from "../textProperties";
 import NewTextBox, { isInsideTextEditKeep } from "./NewTextBox";
 import PageScrollViewer, { DEFAULT_MAX_SIZE as PAGE_THUMBNAIL_MAX_SIZE } from "./PageScrollViewer";
+import TextPropertiesPanel from "./TextPropertiesPanel";
 
 const MODES = [
   { id: "select", label: "Select", icon: Cursor },
@@ -50,8 +49,6 @@ const MODES = [
   { id: "new_text", label: "Add Text", icon: TextAa },
   { id: "eraser", label: "Eraser", icon: Eraser },
 ];
-
-const FAMILY_OPTIONS = ["helvetica", "times", "courier"];
 
 function newTextFontFamilyCss(family) {
   if (family === "times") return '"Times New Roman", Times, serif';
@@ -183,7 +180,6 @@ function flattenSegmentsForTyping(segments) {
   return { text, family: first.family, bold: first.bold, italic: first.italic, size: first.size };
 }
 
-const MARKUP_COLORS = ["#1f2937", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#9c36b5", "#ffffff"];
 const STROKE_WIDTHS = { thin: 1, medium: 3, thick: 6 };
 
 // Smallest drag (as a fraction of the page) that counts as a real gesture
@@ -272,6 +268,9 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   // The mousedown that ended a session, so the same press doesn't also place
   // a new box on the stage.
   const endedTextEditEventRef = useRef(null);
+  // Style for the next Add Text box, edited in the properties panel while
+  // nothing is selected. Session-only.
+  const [newTextDefaults, setNewTextDefaults] = useState(NEW_TEXT_DEFAULTS);
   const [, setViewportTick] = useState(0); // re-measure px-per-pt while editing after a window resize
   const imageFileInputRef = useRef(null);
   const pendingImageDropRef = useRef(null);
@@ -590,20 +589,30 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   // backend applies `other_elements` in array order, and the interleaved
   // renderer below paints elements in that same order, so moving an element's
   // index here is the entire implementation of front/back/forward/backward.
-  function reorderSelected(direction) {
-    if (!selectedId) return;
-    const index = elements.findIndex((e) => e.id === selectedId);
+  // `id` defaults to the selection; the properties panel passes the box it
+  // shows. Inside an Add Text session the move is part of the session's one
+  // undo step.
+  function reorderSelected(direction, id = selectedId) {
+    if (!id) return;
+    const inSession = Boolean(textEditRef.current);
+    const list = inSession ? elementsRef.current : elements;
+    function applyOrder(next) {
+      if (!inSession) return commitElements(next);
+      setElementsNow(next);
+      onChange(next);
+    }
+    const index = list.findIndex((e) => e.id === id);
     if (index === -1) return;
-    const el = elements[index];
+    const el = list[index];
 
     if (direction === "front" || direction === "back") {
       // Front/back apply relative to array-order painting globally, so no
       // same-page skipping is needed here.
-      const next = [...elements];
+      const next = [...list];
       next.splice(index, 1);
       if (direction === "front") next.push(el);
       else next.unshift(el);
-      commitElements(next);
+      applyOrder(next);
       return;
     }
 
@@ -620,8 +629,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     // one instead.
     const step = direction === "forward" ? 1 : -1;
     let targetIndex = -1;
-    for (let i = index + step; i >= 0 && i < elements.length; i += step) {
-      if (elements[i].page === el.page) {
+    for (let i = index + step; i >= 0 && i < list.length; i += step) {
+      if (list[i].page === el.page) {
         targetIndex = i;
         break;
       }
@@ -636,10 +645,10 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     // Backward's targetIndex was found before index, so removing el doesn't
     // shift the neighbor at all — inserting at targetIndex places el
     // immediately before it, unchanged.
-    const next = [...elements];
+    const next = [...list];
     next.splice(index, 1);
     next.splice(targetIndex, 0, el);
-    commitElements(next);
+    applyOrder(next);
   }
 
   function undo() {
@@ -684,6 +693,30 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     commitElements(elements.filter((el) => el.id !== id));
     // Otherwise selectedId keeps pointing at a deleted element.
     if (selectedId === id) setSelectedId(null);
+  }
+
+  // A properties-panel change to box `id`. Inside its edit session it patches
+  // in place (the session is one undo step); otherwise each change is one undo
+  // step. Reads the live list, not this render's: the size field applies on
+  // blur, which may come after the press that ended a session.
+  function patchTextFromPanel(id, patch) {
+    if (textEditRef.current?.id === id) {
+      patchEditingText(patch);
+      return;
+    }
+    const current = elementsRef.current;
+    const el = current.find((e) => e.id === id);
+    if (!el || isNoopPatch(el, patch)) return;
+    const next = patchElement(current, id, patch, pageSizes);
+    historyRef.current = { undoStack: [...historyRef.current.undoStack, current], redoStack: [] };
+    setHistoryVersion((v) => v + 1);
+    setElementsNow(next);
+    onChange(next);
+  }
+
+  function handlePanelAction(id, name) {
+    if (name === "delete") removeElement(id);
+    else if (name === "front" || name === "back") reorderSelected(name, id);
   }
 
   function handleStageClick() {
@@ -1037,7 +1070,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     if (!point) return;
     const id = newElementId();
     const before = elementsRef.current;
-    const next = placeNewText(before, { id, page: pageNumber, point, style: {} }, pageSizes);
+    const next = placeNewText(before, { id, page: pageNumber, point, style: newTextDefaults }, pageSizes);
     if (next === before) return; // page size not loaded yet
     textEditRef.current = { id, snapshot: before };
     setElementsNow(next);
@@ -1647,9 +1680,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
           startTextEdit(el);
         }}
         onRemove={() => removeElement(el.id)}
-      >
-        {editing && renderNewTextStyleBar(el)}
-      </NewTextBox>
+      />
     );
   }
 
@@ -1691,80 +1722,6 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     if (el.type === "new_text") return renderNewTextElement(el, pageRef);
     if (el.type === "text_edit") return renderTextEditElement(el, pageRef);
     return null;
-  }
-
-  // The editing box's own style bar (Task 7 replaces it with the side
-  // panel). Every control patches the element in place.
-  function renderNewTextStyleBar(el) {
-    return (
-      <div className="edit-pdf-canvas__new-text-style-bar">
-        <select
-          value={el.family}
-          onChange={(e) => patchEditingText({ family: e.target.value })}
-        >
-          {FAMILY_OPTIONS.map((f) => (
-            <option key={f} value={f}>
-              {f}
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          min={1}
-          value={el.size}
-          onChange={(e) => patchEditingText({ size: Number(e.target.value) })}
-        />
-        <button
-          type="button"
-          className={el.bold ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-          onClick={() => patchEditingText({ bold: !el.bold })}
-          aria-label="Bold"
-        >
-          <TextB size={14} weight="bold" />
-        </button>
-        <button
-          type="button"
-          className={el.italic ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-          onClick={() => patchEditingText({ italic: !el.italic })}
-          aria-label="Italic"
-        >
-          <TextItalic size={14} weight="bold" />
-        </button>
-        <button
-          type="button"
-          className={el.underline ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-          onClick={() => patchEditingText({ underline: !el.underline })}
-          aria-label="Underline"
-        >
-          <TextAUnderline size={14} weight="bold" />
-        </button>
-        {renderColorOptions(MARKUP_COLORS, el.color, (c) => patchEditingText({ color: c }))}
-        <button
-          type="button"
-          className={el.align === "left" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-          onClick={() => patchEditingText({ align: "left" })}
-          aria-label="Align left"
-        >
-          <TextAlignLeft size={14} weight="bold" />
-        </button>
-        <button
-          type="button"
-          className={el.align === "center" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-          onClick={() => patchEditingText({ align: "center" })}
-          aria-label="Align center"
-        >
-          <TextAlignCenter size={14} weight="bold" />
-        </button>
-        <button
-          type="button"
-          className={el.align === "right" ? "edit-pdf-canvas__width-button edit-pdf-canvas__width-button--active" : "edit-pdf-canvas__width-button"}
-          onClick={() => patchEditingText({ align: "right" })}
-          aria-label="Align right"
-        >
-          <TextAlignRight size={14} weight="bold" />
-        </button>
-      </div>
-    );
   }
 
   function renderSegmentSpans(segments) {
@@ -2082,6 +2039,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     );
   }
 
+  const panel = propertiesPanelTarget({ elements, editingTextId, selectedId, activeMode });
+
   return (
     <div className="edit-pdf-canvas">
       {/* ONE toolbar row: modes, undo/redo, arrange, then the active mode's own
@@ -2269,13 +2228,29 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
 
       </div>
 
-      <PageScrollViewer
-        fileId={fileId}
-        pageCount={pageCount}
-        maxSize={PAGE_THUMBNAIL_MAX_SIZE}
-        className="edit-pdf-canvas__viewer"
-        renderPageOverlay={renderPageOverlay}
-      />
+      {/* Pages and the properties panel side by side; below 1000 px the
+          panel stacks under the toolbar (see index.css). */}
+      <div className="edit-pdf-canvas__body">
+        <PageScrollViewer
+          fileId={fileId}
+          pageCount={pageCount}
+          maxSize={PAGE_THUMBNAIL_MAX_SIZE}
+          className="edit-pdf-canvas__viewer"
+          renderPageOverlay={renderPageOverlay}
+        />
+        <TextPropertiesPanel
+          mode={panel.mode}
+          style={panel.mode === "defaults" ? newTextDefaults : panel.mode === "new_text" ? panel.element : null}
+          warning={panel.mode === "new_text" ? textBoxWarning(panel.element) : null}
+          onChange={(patch) => {
+            if (panel.mode === "defaults") setNewTextDefaults((d) => ({ ...d, ...patch }));
+            else if (panel.mode === "new_text") patchTextFromPanel(panel.element.id, patch);
+          }}
+          onAction={(name) => {
+            if (panel.element) handlePanelAction(panel.element.id, name);
+          }}
+        />
+      </div>
 
       <input
         ref={imageFileInputRef}

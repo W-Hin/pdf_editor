@@ -115,6 +115,12 @@ describe("finishTextEdit", () => {
     const els = patchElement(snapshot, "t1", { text: "Hi there" }, pageSizes);
     expect(finishTextEdit(els, "t1", snapshot).undoSnapshot).toBe(snapshot);
   });
+  it("returns the snapshot when only the box's stacking order changed", () => {
+    const other = { id: "o", type: "image", page: 1, x: 0, y: 0, width: 0.1, height: 0.1 };
+    const snapshot = [...snapEls(), other];
+    const els = [other, snapshot[0]]; // brought to front during the edit
+    expect(finishTextEdit(els, "t1", snapshot).undoSnapshot).toBe(snapshot);
+  });
   it("keeps size and move made during the edit (reported steps)", () => {
     const snapshot = [];
     let els = place({ x: 0.5, y: 0.5 });

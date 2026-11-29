@@ -697,6 +697,186 @@ h1 {
   white-space: nowrap;
 }
 
+/* Pages + properties panel. The row takes the wide, viewport-centred box
+   .page-scroll-viewer used to take on its own; the viewer fills what the
+   panel leaves. */
+.edit-pdf-canvas__body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: min(1400px, calc(100vw - 2 * var(--space-6)));
+  margin-left: calc(50% - min(700px, calc(50vw - var(--space-6))));
+  margin-right: calc(50% - min(700px, calc(50vw - var(--space-6))));
+}
+
+.edit-pdf-canvas__body > .edit-pdf-canvas__viewer {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.text-props {
+  flex: 0 0 280px;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-card);
+  font-size: 13px;
+}
+
+.text-props__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.text-props__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-muted-foreground);
+}
+
+.text-props__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.text-props__row,
+.text-props__colors,
+.text-props__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Keeps the white swatch visible on the white panel. */
+.text-props .edit-pdf-canvas__color-swatch {
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.text-props__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+}
+
+.text-props__sublabel {
+  font-size: 12px;
+  color: var(--color-muted-foreground);
+  margin-right: var(--space-1);
+}
+
+.text-props select,
+.text-props__size {
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  font: inherit;
+}
+
+.text-props select:disabled {
+  opacity: 0.5;
+}
+
+.text-props__family {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.text-props__size {
+  width: 56px;
+}
+
+.text-props__unit {
+  color: var(--color-muted-foreground);
+}
+
+.text-props__gap {
+  width: var(--space-2);
+}
+
+.text-props__toggle,
+.text-props__none,
+.text-props__action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 12px;
+}
+
+.text-props__toggle--active,
+.text-props__none--active {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.text-props__action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.text-props__actions {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.text-props__warning {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-destructive-bg);
+  color: var(--color-destructive-foreground);
+  font-size: 12px;
+}
+
+.text-props__warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Narrow windows: the panel stacks under the toolbar, full width, with its
+   sections side by side where they fit. */
+@media (max-width: 999.98px) {
+  .edit-pdf-canvas__body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .text-props {
+    order: -1;
+    flex: none;
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    column-gap: var(--space-5);
+  }
+
+  .text-props__title,
+  .text-props__hint,
+  .text-props__warning {
+    flex-basis: 100%;
+  }
+}
+
 .edit-pdf-canvas__stage {
   position: absolute;
   inset: 0;
