@@ -1040,5 +1040,89 @@
    "text": "Big words wrap"
   },
   "name": "size_72_narrow"
+ },
+ {
+  "expected": {
+   "height": 20.8,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "",
+     "width": 0.0,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 200,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": ""
+  },
+  "name": "empty_text"
+ },
+ {
+  "expected": {
+   "height": 90.39999999999999,
+   "lines": [
+    {
+     "baseline": 74.0,
+     "text": "W",
+     "width": 67.968,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 10.799999999999999,
+    "thickness": 3.6
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 20,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 72,
+   "text": "W"
+  },
+  "name": "single_glyph_wider_than_box"
+ },
+ {
+  "expected": {
+   "height": 20.8,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "  indented",
+     "width": 61.488,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 200,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "  indented"
+  },
+  "name": "leading_spaces"
  }
 ]

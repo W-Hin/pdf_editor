@@ -44,14 +44,15 @@ def build_cases():
                           box_width_pt=120))
     cases.append(case("smart_punctuation", "‘single’ “double” – en — em … • ™ © é ñ ü", box_width_pt=100))
     cases.append(case("size_72_narrow", "Big words wrap", size=72, box_width_pt=100))
+    cases.append(case("empty_text", ""))
+    cases.append(case("single_glyph_wider_than_box", "W", size=72, box_width_pt=20))
+    cases.append(case("leading_spaces", "  indented"))
     return cases
 
 
 def dump(path, data):
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=1) + "\n",
-        encoding="utf-8",
-    )
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(data, ensure_ascii=False, sort_keys=True, indent=1) + "\n")
 
 
 def main():
