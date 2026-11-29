@@ -1901,3 +1901,25 @@ h1 {
   cursor: move;
   z-index: 5;
 }
+
+/* Snap-and-align guides, shown only while a mouse drag is snapped. */
+.edit-pdf-canvas__snap-guide {
+  position: absolute;
+  background: var(--color-accent);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.edit-pdf-canvas__snap-guide--x {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: translateX(-0.5px);
+}
+
+.edit-pdf-canvas__snap-guide--y {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-0.5px);
+}

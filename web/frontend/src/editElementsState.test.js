@@ -3,6 +3,7 @@ import {
   NEW_TEXT_DEFAULTS,
   NEW_TEXT_DEFAULT_WIDTH,
   duplicateElements,
+  duplicateSelection,
   finishTextEdit,
   isOffPage,
   patchElement,
@@ -146,6 +147,34 @@ describe("duplicateElements", () => {
   });
   it("skips unknown ids", () => {
     expect(duplicateElements([], ["zz"], () => "n").newIds).toEqual([]);
+  });
+});
+
+describe("duplicateSelection", () => {
+  const a = { id: "a", type: "image", page: 1, x: 0.1, y: 0.1, width: 0.2, height: 0.2 };
+  const b = { id: "b", type: "shape", page: 1, shape: "rectangle", x0: 0.5, y0: 0.5, x1: 0.6, y1: 0.6 };
+  const te = { id: "te", type: "text_edit", page: 1, run_index: 0, segments: [] };
+  const ids = () => {
+    let n = 0;
+    return () => `n${++n}`;
+  };
+  it("copies a single selection and selects the copy", () => {
+    const r = duplicateSelection([a, b], { selectedId: "a", multiIds: [] }, ids());
+    expect(r.selectedId).toBe("n1");
+    expect(r.multiIds).toEqual([]);
+    expect(r.elements).toHaveLength(3);
+    expect(r.elements[2]).toMatchObject({ id: "n1", type: "image", x: 0.13, y: 0.13 });
+  });
+  it("copies a group and selects the copies as a group, leaving text edits out", () => {
+    const r = duplicateSelection([a, b, te], { selectedId: null, multiIds: ["a", "te", "b"] }, ids());
+    expect(r.selectedId).toBeNull();
+    expect(r.multiIds).toEqual(["n1", "n2"]);
+    expect(r.elements.map((e) => e.id)).toEqual(["a", "b", "te", "n1", "n2"]);
+  });
+  it("does nothing for a text edit, an unknown id or an empty selection", () => {
+    expect(duplicateSelection([te], { selectedId: "te", multiIds: [] }, ids())).toBeNull();
+    expect(duplicateSelection([a], { selectedId: "zz", multiIds: [] }, ids())).toBeNull();
+    expect(duplicateSelection([a], { selectedId: null, multiIds: [] }, ids())).toBeNull();
   });
 });
 

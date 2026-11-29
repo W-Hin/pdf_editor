@@ -17,6 +17,7 @@ import {
 import { downloadUrl, fetchTextRuns, uploadFile } from "../api";
 import {
   NEW_TEXT_DEFAULTS,
+  duplicateSelection,
   finishTextEdit,
   isOffPage,
   patchElement,
@@ -31,6 +32,9 @@ import {
   polylineNearPoint,
   rectFromPoints,
   rectsIntersect,
+  snapCandidates,
+  snapEdge,
+  snapMove,
   unionBounds,
 } from "../editGeometry";
 import { minBoxWidthPt, pxPerPt } from "../textLayout";
@@ -200,6 +204,10 @@ const ERASER_RADIUS_PX = 8;
 // A marquee smaller than this (as a page fraction) is a click, not a drag.
 const MIN_MARQUEE_FRACTION = 0.005;
 
+// How close (in screen pixels) a dragged edge or centre has to come to a snap
+// line to snap to it. Alt held while dragging turns snapping off.
+const SNAP_PX = 6;
+
 // Nudge step sizes, as fractions of the page (element coordinates are
 // stored as 0-1 fractions, not pixel counts). Reasoned against
 // pasteClipboard's own OFFSET = 0.03 (a one-time diagonal "paste nearby"
@@ -249,6 +257,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   const erasingRef = useRef(null); // { last } while the eraser button is held
   const suppressStageClickRef = useRef(false);
   const groupDragRef = useRef(null);
+  // Snap guides shown while a mouse drag is snapped: { page, guides: [{ axis, pos }] }.
+  const [snapGuides, setSnapGuides] = useState(null);
   const [shapeType, setShapeType] = useState("rectangle");
   const [shapeColor, setShapeColor] = useState(MARKUP_COLORS[0]);
   const [shapeWidth, setShapeWidth] = useState("medium");
@@ -520,6 +530,9 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
       } else if (e.key === "v" || e.key === "V") {
         e.preventDefault();
         pasteClipboard();
+      } else if (e.key === "d" || e.key === "D") {
+        // Only claim Ctrl+D (the browser's bookmark shortcut) when it acts.
+        if (duplicateCurrent({ selectedId, multiIds })) e.preventDefault();
       }
     }
 
@@ -717,6 +730,24 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   function handlePanelAction(id, name) {
     if (name === "delete") removeElement(id);
     else if (name === "front" || name === "back") reorderSelected(name, id);
+    else if (name === "duplicate") duplicateCurrent({ selectedId: id, multiIds: [] });
+  }
+
+  // Duplicates `selection` (see duplicateSelection) as one undo step and
+  // selects the copies. Ends an open Add Text session first, so the copy is
+  // of the finished box. Returns whether anything was duplicated.
+  function duplicateCurrent(selection) {
+    if (textEditRef.current) endTextEdit({ select: false });
+    const current = elementsRef.current;
+    const result = duplicateSelection(current, selection, newElementId);
+    if (!result) return false;
+    historyRef.current = { undoStack: [...historyRef.current.undoStack, current], redoStack: [] };
+    setHistoryVersion((v) => v + 1);
+    setElementsNow(result.elements);
+    onChange(result.elements);
+    setSelectedId(result.selectedId);
+    setMultiIds(result.multiIds);
+    return true;
   }
 
   function handleStageClick() {
@@ -897,12 +928,17 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     e.stopPropagation();
     const point = pointFromEvent(pageRef, e);
     if (!point) return;
+    const members = elementsRef.current.filter((el) => multiIds.includes(el.id));
+    const page = members[0]?.page;
     groupDragRef.current = {
       start: point,
       pageRef,
-      members: elementsRef.current.filter((el) => multiIds.includes(el.id)),
+      members,
       snapshot: elementsRef.current,
       result: null,
+      page,
+      box: unionBounds(members.map(boundsOf).filter(Boolean)),
+      snap: snapSetup(pageRef, page, multiIds),
     };
     window.addEventListener("mousemove", handleGroupDragMove);
     window.addEventListener("mouseup", handleGroupDragEnd);
@@ -914,10 +950,24 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     if (!drag) return;
     const point = pointFromEvent(drag.pageRef, e);
     if (!point) return;
-    const moved = moveGroup(drag.members, point.x - drag.start.x, point.y - drag.start.y);
+    let dx = point.x - drag.start.x;
+    let dy = point.y - drag.start.y;
+    let guides = [];
+    if (drag.box) {
+      // Snap the group's bounding box, where the clamp will actually put it.
+      let move = clampMove(drag.box, dx, dy);
+      if (!e.altKey) {
+        const s = snapMove(shiftBox(drag.box, move.dx, move.dy), drag.snap.candidates, drag.snap.tol.x, drag.snap.tol.y);
+        move = clampMove(drag.box, move.dx + s.dx, move.dy + s.dy);
+        guides = s.guides;
+      }
+      ({ dx, dy } = move);
+    }
+    const moved = moveGroup(drag.members, dx, dy);
     if (!moved) return;
     drag.result = moved;
     setElements(drag.snapshot.map((el) => moved.get(el.id) ?? el));
+    showSnapGuides(drag.page, guides, drag.box && shiftBox(drag.box, dx, dy));
   }
 
   function handleGroupDragEnd() {
@@ -926,6 +976,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     window.removeEventListener("blur", handleGroupDragEnd);
     const drag = groupDragRef.current;
     groupDragRef.current = null;
+    setSnapGuides(null);
     if (!drag?.result) return;
     historyRef.current = { undoStack: [...historyRef.current.undoStack, drag.snapshot], redoStack: [] };
     setHistoryVersion((v) => v + 1);
@@ -1087,6 +1138,9 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
       // has already updated the ref, but not yet this render's closure.
       id: el.id, mode, start: point, startElement: { ...el }, startElementsSnapshot: elementsRef.current, moved: false,
       lockAspect: options.lockAspect ?? false, pageRef,
+      snap: snapSetup(pageRef, el.page, [el.id]),
+      // A text_edit's stored element has no size; `el` here carries its box.
+      startBox: el.type === "text_edit" ? elementBounds(el, { left: el.x, top: el.y, width: el.width, height: el.height }) : elementBounds(el),
     };
     window.addEventListener("mousemove", handleElementDragMove);
     window.addEventListener("mouseup", handleElementDragEnd);
@@ -1101,48 +1155,122 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     drag.moved = true;
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
-    const { startElement } = drag;
+    const { startElement, startBox } = drag;
+    const snapping = !e.altKey;
+    // Snaps one moving edge (resizes); the guide is kept only if the edge
+    // still sits on it once the resize's own limits are applied.
+    const guides = [];
+    const snapAxis = (axis, value) => {
+      if (!snapping) return value;
+      const s = snapEdge(value, drag.snap.candidates[axis], drag.snap.tol[axis]);
+      if (s.guide) guides.push({ axis, pos: s.guide.pos });
+      return s.value;
+    };
     let updated;
     if (drag.mode === "move") {
-      updated = moveElement(startElement, dx, dy);
+      // Clamp first so the box snaps where it will actually be drawn.
+      let move = clampMove(startBox, dx, dy);
+      if (snapping) {
+        const s = snapMove(shiftBox(startBox, move.dx, move.dy), drag.snap.candidates, drag.snap.tol.x, drag.snap.tol.y);
+        move = clampMove(startBox, move.dx + s.dx, move.dy + s.dy);
+        guides.push(...s.guides);
+      }
+      updated = moveElement(startElement, move.dx, move.dy);
     } else if (drag.mode === "resize-width" && startElement.type === "new_text") {
       // Width only; the height follows from the layout (patchElement).
       const pageSize = pageSizes[startElement.page];
       const minWidth = pageSize ? minBoxWidthPt(startElement) / pageSize.w : 0.05;
-      const width = Math.min(Math.max(minWidth, startElement.width + dx), 1 - startElement.x);
+      const right = snapAxis("x", startElement.x + startElement.width + dx);
+      const width = Math.min(Math.max(minWidth, right - startElement.x), 1 - startElement.x);
       updated = patchElement([startElement], startElement.id, { width }, pageSizes)[0];
     } else if (drag.mode === "resize-width") {
-      const width = Math.min(Math.max(0.05, startElement.width + dx), 1 - startElement.x);
+      const right = snapAxis("x", startElement.x + startElement.width + dx);
+      const width = Math.min(Math.max(0.05, right - startElement.x), 1 - startElement.x);
       updated = { ...startElement, width };
     } else if (drag.mode === "resize-height") {
-      const height = Math.min(Math.max(0.03, startElement.height + dy), 1 - startElement.y);
+      const bottom = snapAxis("y", startElement.y + startElement.height + dy);
+      const height = Math.min(Math.max(0.03, bottom - startElement.y), 1 - startElement.y);
       updated = { ...startElement, height };
     } else if (drag.mode === "resize-corner-xy") {
-      const x1 = Math.min(Math.max(startElement.x1 + dx, 0), 1);
-      const y1 = Math.min(Math.max(startElement.y1 + dy, 0), 1);
+      const x1 = Math.min(Math.max(snapAxis("x", startElement.x1 + dx), 0), 1);
+      const y1 = Math.min(Math.max(snapAxis("y", startElement.y1 + dy), 0), 1);
       updated = { ...startElement, x1, y1 };
     } else if (drag.mode === "resize" && "left" in startElement) {
-      const width = Math.max(0.02, 1 - startElement.left - startElement.right + dx);
-      const height = Math.max(0.02, 1 - startElement.top - startElement.bottom + dy);
+      const rightEdge = snapAxis("x", 1 - startElement.right + dx);
+      const bottomEdge = snapAxis("y", 1 - startElement.bottom + dy);
+      const width = Math.max(0.02, rightEdge - startElement.left);
+      const height = Math.max(0.02, bottomEdge - startElement.top);
       const right = Math.max(0, 1 - startElement.left - width);
       const bottom = Math.max(0, 1 - startElement.top - height);
       updated = { ...startElement, right, bottom };
     } else if (drag.lockAspect) {
       const aspect = startElement.height / startElement.width;
       const widthCap = Math.min(1 - startElement.x, (1 - startElement.y) / aspect);
-      const desiredWidth = Math.max(0.05, startElement.width + dx);
-      const width = Math.min(desiredWidth, widthCap);
+      let desiredWidth = startElement.width + dx;
+      if (snapping) {
+        // Width and height move together, so snap whichever of the right and
+        // bottom edges is nearer its snap line (in screen pixels).
+        const right = startElement.x + desiredWidth;
+        const bottom = startElement.y + desiredWidth * aspect;
+        const sx = snapEdge(right, drag.snap.candidates.x, drag.snap.tol.x);
+        const sy = snapEdge(bottom, drag.snap.candidates.y, drag.snap.tol.y);
+        const offX = sx.guide ? Math.abs(sx.value - right) / drag.snap.tol.x : Infinity;
+        const offY = sy.guide ? Math.abs(sy.value - bottom) / drag.snap.tol.y : Infinity;
+        if (sx.guide && offX <= offY) {
+          desiredWidth = sx.value - startElement.x;
+          guides.push({ axis: "x", pos: sx.value });
+        } else if (sy.guide) {
+          desiredWidth = (sy.value - startElement.y) / aspect;
+          guides.push({ axis: "y", pos: sy.value });
+        }
+      }
+      const width = Math.min(Math.max(0.05, desiredWidth), widthCap);
       const height = width * aspect;
       updated = { ...startElement, width, height };
     } else {
       const minWidth = 0.05;
       const minHeight = 0.03;
-      const width = Math.min(Math.max(minWidth, startElement.width + dx), 1 - startElement.x);
-      const height = Math.min(Math.max(minHeight, startElement.height + dy), 1 - startElement.y);
+      const right = snapAxis("x", startElement.x + startElement.width + dx);
+      const bottom = snapAxis("y", startElement.y + startElement.height + dy);
+      const width = Math.min(Math.max(minWidth, right - startElement.x), 1 - startElement.x);
+      const height = Math.min(Math.max(minHeight, bottom - startElement.y), 1 - startElement.y);
       updated = { ...startElement, width, height };
     }
     drag.latestElement = updated;
     setElements((prev) => prev.map((el) => (el.id === drag.id ? updated : el)));
+    const finalBox =
+      updated.type === "text_edit"
+        ? shiftBox(startBox, updated.x - startElement.x, updated.y - startElement.y)
+        : elementBounds(updated);
+    showSnapGuides(startElement.page, guides, finalBox);
+  }
+
+  // Snap lines and per-axis tolerances for a mouse drag on `page`, ignoring
+  // the dragged elements `excludeIds`.
+  function snapSetup(pageRef, page, excludeIds) {
+    const rect = pageRef.current?.getBoundingClientRect();
+    const onPage = elementsRef.current.filter((el) => el.page === page);
+    return {
+      candidates: snapCandidates(onPage, excludeIds, boundsOf),
+      tol: { x: rect?.width ? SNAP_PX / rect.width : 0, y: rect?.height ? SNAP_PX / rect.height : 0 },
+    };
+  }
+
+  function shiftBox(b, dx, dy) {
+    return { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy };
+  }
+
+  // Shows the guides the dragged box `box` still lies on (a page-edge clamp or
+  // a minimum size can pull an edge off the line it snapped to).
+  function showSnapGuides(page, guides, box) {
+    const near = (a, b) => Math.abs(a - b) < 1e-9;
+    const kept = box
+      ? guides.filter((g) => {
+          const lines = g.axis === "x" ? [box.left, (box.left + box.right) / 2, box.right] : [box.top, (box.top + box.bottom) / 2, box.bottom];
+          return lines.some((v) => near(v, g.pos));
+        })
+      : [];
+    setSnapGuides(kept.length > 0 ? { page, guides: kept } : null);
   }
 
   // Moving translates the element by (dx, dy), clamped so it stays on the
@@ -1198,6 +1326,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     window.removeEventListener("blur", handleElementDragEnd);
     const drag = dragRef.current;
     dragRef.current = null;
+    setSnapGuides(null);
     if (!drag || !drag.moved) return;
     const finalElements = drag.latestElement
       ? elementsRef.current.map((el) => (el.id === drag.id ? drag.latestElement : el))
@@ -2006,6 +2135,15 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
             onClick={(e) => e.stopPropagation()}
           />
         )}
+        {snapGuides?.page === pageNumber &&
+          snapGuides.guides.map((g) => (
+            <div
+              key={`${g.axis}-${g.pos}`}
+              className={`edit-pdf-canvas__snap-guide edit-pdf-canvas__snap-guide--${g.axis}`}
+              style={g.axis === "x" ? { left: `${g.pos * 100}%` } : { top: `${g.pos * 100}%` }}
+              aria-hidden="true"
+            />
+          ))}
         {shapeDragPage === pageNumber && shapeDragStart && shapeDragCurrent && (
           <svg className="edit-pdf-canvas__shapes" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0 }}>
             <line
@@ -2242,6 +2380,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
           mode={panel.mode}
           style={panel.mode === "defaults" ? newTextDefaults : panel.mode === "new_text" ? panel.element : null}
           warning={panel.mode === "new_text" ? textBoxWarning(panel.element) : null}
+          canDuplicate={Boolean(panel.element) && panel.element.type !== "text_edit"}
           onChange={(patch) => {
             if (panel.mode === "defaults") setNewTextDefaults((d) => ({ ...d, ...patch }));
             else if (panel.mode === "new_text") patchTextFromPanel(panel.element.id, patch);

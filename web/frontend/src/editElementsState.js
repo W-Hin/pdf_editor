@@ -133,6 +133,20 @@ export function duplicateElements(elements, ids, makeId) {
   return { elements: [...elements, ...copies], newIds };
 }
 
+// Duplicate (Ctrl+D, panel button) of the current selection: the group
+// `multiIds` when there is one, else `selectedId`. Text edits are left out, as
+// copy/paste leaves them out. Returns the new list and the selection to show
+// (the copies, as a group for a group), or null when there is nothing to copy.
+export function duplicateSelection(elements, { selectedId, multiIds }, makeId) {
+  const group = multiIds.length > 0;
+  const ids = (group ? multiIds : selectedId ? [selectedId] : []).filter((id) =>
+    elements.some((el) => el.id === id && el.type !== "text_edit")
+  );
+  if (ids.length === 0) return null;
+  const { elements: next, newIds } = duplicateElements(elements, ids, makeId);
+  return { elements: next, selectedId: group ? null : newIds[0], multiIds: group ? newIds : [] };
+}
+
 export function isOffPage(el) {
   if (el.type !== "new_text" && el.type !== "image") return false;
   return el.y + el.height > 1 + 1e-9;

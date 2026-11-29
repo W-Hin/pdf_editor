@@ -87,3 +87,61 @@ export function polylineNearPoint(points, point, radiusPx, pageWidthPx, pageHeig
   }
   return false;
 }
+
+// --- Snapping ----------------------------------------------------------------
+// While a box is dragged with the mouse, its edges and centre lines snap to the
+// page's edges and centre lines and to the other elements' edges and centres on
+// the same page. Callers pass tolerances in page fractions per axis (a fixed
+// number of screen pixels divided by the rendered page size along that axis).
+
+// Snap lines for a drag: page 0, 0.5 and 1 on both axes, then each element's
+// left/centre/right and top/middle/bottom, skipping `excludeIds` (the elements
+// being dragged). `boundsOf` measures an element; a text_edit needs one that
+// derives its box from its run, and an element it can't measure is skipped.
+export function snapCandidates(pageElements, excludeIds, boundsOf = elementBounds) {
+  const x = [0, 0.5, 1];
+  const y = [0, 0.5, 1];
+  for (const el of pageElements) {
+    if (excludeIds.includes(el.id)) continue;
+    const b = boundsOf(el);
+    if (!b) continue;
+    x.push(b.left, (b.left + b.right) / 2, b.right);
+    y.push(b.top, (b.top + b.bottom) / 2, b.bottom);
+  }
+  return { x, y };
+}
+
+// The candidate nearest to any of `edges` within `tol` (inclusive), as
+// { pos, delta: pos - edge }, or null. Ties go to the lower candidate, then to
+// the earlier edge.
+function nearestSnap(edges, candidates, tol) {
+  let best = null;
+  for (const edge of edges) {
+    for (const pos of candidates) {
+      const distance = Math.abs(pos - edge);
+      if (distance > tol) continue;
+      if (!best || distance < best.distance || (distance === best.distance && pos < best.pos)) {
+        best = { distance, pos, delta: pos - edge };
+      }
+    }
+  }
+  return best;
+}
+
+// The extra move that snaps `box` (left/top/right/bottom), per axis: the
+// smallest |candidate - edge| over the box's three edges on that axis. Returns
+// { dx, dy, guides: [{ axis: "x" | "y", pos }] }, one guide per snapped axis.
+export function snapMove(box, candidates, tolX, tolY) {
+  const sx = nearestSnap([box.left, (box.left + box.right) / 2, box.right], candidates.x, tolX);
+  const sy = nearestSnap([box.top, (box.top + box.bottom) / 2, box.bottom], candidates.y, tolY);
+  const guides = [];
+  if (sx) guides.push({ axis: "x", pos: sx.pos });
+  if (sy) guides.push({ axis: "y", pos: sy.pos });
+  return { dx: sx ? sx.delta : 0, dy: sy ? sy.delta : 0, guides };
+}
+
+// Snaps one moving edge (a resize) to the nearest candidate within `tol`.
+export function snapEdge(value, candidates, tol) {
+  const s = nearestSnap([value], candidates, tol);
+  return s ? { value: s.pos, guide: { pos: s.pos } } : { value, guide: null };
+}

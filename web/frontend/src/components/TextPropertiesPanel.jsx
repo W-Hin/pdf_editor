@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLineDown,
   ArrowLineUp,
@@ -21,6 +21,40 @@ const spacingLabel = (n) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 
 function toggleClass(active) {
   return active ? "text-props__toggle text-props__toggle--active" : "text-props__toggle";
+}
+
+// A native colour picker that applies a colour on `change` (the pick being
+// committed, e.g. the dialog closing), not on every `input` while the user
+// moves around inside the dialog, so one pick on a selected box is one undo
+// step. React's onChange fires on `input` for this element, so the commit
+// listens for the native event; `input` only moves the picker's own swatch.
+function ColorPicker({ value, onPick, label }) {
+  const inputRef = useRef(null);
+  const [draft, setDraft] = useState(value);
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+
+  useLayoutEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    const handleChange = () => onPickRef.current(input.value);
+    input.addEventListener("change", handleChange);
+    return () => input.removeEventListener("change", handleChange);
+  }, []);
+
+  return (
+    <input
+      ref={inputRef}
+      type="color"
+      className="edit-pdf-canvas__color-picker-input"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      aria-label={label}
+    />
+  );
 }
 
 // Preset swatches, an optional "None", and a native picker for anything else.
@@ -49,22 +83,15 @@ function ColorRow({ label, value, onPick, allowNone, pickerFallback }) {
           onClick={() => onPick(c)}
         />
       ))}
-      <input
-        type="color"
-        className="edit-pdf-canvas__color-picker-input"
-        value={value ?? pickerFallback}
-        onChange={(e) => onPick(e.target.value)}
-        aria-label={`${label}: custom colour`}
-      />
+      <ColorPicker value={value ?? pickerFallback} onPick={onPick} label={`${label}: custom colour`} />
     </div>
   );
 }
 
-function Actions({ onAction }) {
+function Actions({ onAction, canDuplicate }) {
   return (
     <div className="text-props__section text-props__actions">
-      {/* Duplicate is wired by a later task. */}
-      <button type="button" className="text-props__action" disabled onClick={() => onAction("duplicate")}>
+      <button type="button" className="text-props__action" disabled={!canDuplicate} title="Duplicate (Ctrl+D)" onClick={() => onAction("duplicate")}>
         <Copy size={14} /> Duplicate
       </button>
       <button type="button" className="text-props__action" onClick={() => onAction("delete")}>
@@ -226,7 +253,7 @@ const TITLES = {
 // mode and what a change or action does. Carries the text-edit keep
 // attribute so using it never ends an Add Text session, and buttons don't
 // take focus, so the caret stays in the box being typed into.
-export default function TextPropertiesPanel({ mode, style, warning, onChange, onAction }) {
+export default function TextPropertiesPanel({ mode, style, warning, canDuplicate, onChange, onAction }) {
   return (
     <aside
       className="text-props"
@@ -248,7 +275,7 @@ export default function TextPropertiesPanel({ mode, style, warning, onChange, on
           <span>{warning}</span>
         </p>
       )}
-      {(mode === "new_text" || mode === "element") && <Actions onAction={onAction} />}
+      {(mode === "new_text" || mode === "element") && <Actions onAction={onAction} canDuplicate={canDuplicate} />}
     </aside>
   );
 }
