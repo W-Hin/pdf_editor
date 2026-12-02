@@ -6731,3 +6731,47 @@ def test_panel_duplicate_while_typing_commits_the_box_then_copies_it(tmp_path):
     assert [e["id"] for e in dlg.model.elements] == [original["id"]]
     dlg._handle_shortcut("undo")  # the Add Text session
     assert dlg.model.elements == []
+
+
+def test_edit_pdf_dialog_exports_moved_resized_restyled_text(tmp_path):
+    from app.core.text_layout import layout_text
+    dlg, src, widget = _panel_dialog(tmp_path)
+    page_w, page_h = dlg.model.page_size_pt(1)
+    sentence = "The quick brown fox jumps over the lazy dog near the river bank"
+    _placed_text(widget, (0.3, 0.4), sentence)
+    widget.commit_open_editors()
+    el_id = dlg.model.selected_id
+    placed = dict(next(e for e in dlg.model.elements if e["id"] == el_id))
+    _drag_element(widget, placed, 30, 40)  # move
+    el = next(e for e in dlg.model.elements if e["id"] == el_id)
+    start = widget._resize_handles(el)["width"].center()
+    end = QPoint(start.x() - 30, start.y())
+    QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(widget, end)
+    QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, end)  # resize the width
+    panel = dlg.text_panel
+    panel.family_combo.setCurrentText("times")
+    panel.size_spin.setValue(18)
+    panel.bold_btn.click()
+    panel.color_swatches["#0000ff"].click()
+    panel.align_buttons["right"].click()
+    panel.spacing_combo.setCurrentText("1.5")
+    panel.border_swatches["#ff0000"].click()
+    panel.background_swatches["#ffff00"].click()
+    el = next(e for e in dlg.model.elements if e["id"] == el_id)
+    assert el["x"] > placed["x"] and el["y"] > placed["y"] and el["width"] < placed["width"]
+    assert el["size"] == 18 and el["bold"]
+
+    spans, drawings = _exported_page(dlg, src)
+    layout = layout_text(sentence, "times", True, False, 18, 1.5, el["width"] * page_w, "right")
+    assert len(layout["lines"]) > 1
+    new_spans = [s for s in spans if s["size"] == pytest.approx(18)]
+    assert len(new_spans) == len(layout["lines"])
+    for line, span in zip(layout["lines"], new_spans):
+        assert span["text"].strip() == line["text"].strip()
+        assert "Nimbus" in span["font"] and "Bold" in span["font"]
+        assert span["color"] == 0x0000FF
+        assert span["origin"][0] == pytest.approx(el["x"] * page_w + line["x"], abs=0.5)
+        assert span["origin"][1] == pytest.approx(el["y"] * page_h + line["baseline"], abs=0.5)
+    assert any(d.get("fill") and tuple(round(c, 2) for c in d["fill"]) == (1, 1, 0) for d in drawings)
+    assert any(d.get("color") and tuple(round(c, 2) for c in d["color"]) == (1, 0, 0) for d in drawings)

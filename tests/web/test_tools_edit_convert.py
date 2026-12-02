@@ -571,3 +571,39 @@ def test_fill_form_unknown_file_id_returns_404():
         json={"file_id": "nope", "values": [{"page": 1, "index": 0, "value": "x"}]},
     )
     assert response.status_code == 404
+
+
+def test_edit_pdf_route_exports_moved_resized_restyled_text():
+    from app.core.text_layout import layout_text
+    sentence = "The quick brown fox jumps over the lazy dog near the river bank"
+    upload = _upload_pdf()
+    x, y, width = 0.2, 0.35, 0.3
+    response = client.post(
+        "/api/tools/edit-pdf",
+        json=_new_text_body(
+            upload, text=sentence, x=x, y=y, width=width, family="times", bold=True, size=18,
+            color="#0000ff", align="right", line_spacing=1.5, border_color="#ff0000",
+            border_width=1.0, background_color="#ffff00",
+        ),
+    )
+    assert response.status_code == 200
+    data = client.get(f"/api/files/{response.json()['outputs'][0]['id']}/download").content
+    out = fitz.open(stream=data, filetype="pdf")
+    try:
+        page = out[0]
+        spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]
+                 if s["size"] == 18]
+        drawings = page.get_drawings()
+        pw, ph = page.rect.width, page.rect.height
+    finally:
+        out.close()
+    layout = layout_text(sentence, "times", True, False, 18, 1.5, width * pw, "right")
+    assert len(layout["lines"]) > 1 and len(spans) == len(layout["lines"])
+    for line, span in zip(layout["lines"], spans):
+        assert span["text"].strip() == line["text"].strip()
+        assert "Nimbus" in span["font"] and "Bold" in span["font"]
+        assert span["color"] == 0x0000FF
+        assert abs(span["origin"][0] - (x * pw + line["x"])) < 0.5
+        assert abs(span["origin"][1] - (y * ph + line["baseline"])) < 0.5
+    assert any(d.get("fill") and tuple(round(c, 2) for c in d["fill"]) == (1, 1, 0) for d in drawings)
+    assert any(d.get("color") and tuple(round(c, 2) for c in d["color"]) == (1, 0, 0) for d in drawings)
