@@ -186,6 +186,45 @@ def test_add_watermark_rejects_empty_text(make_pdf, tmp_path):
         add_watermark(path, str(tmp_path / "out.pdf"), "   ")
 
 
+def _watermark_span_color(path, text):
+    doc = fitz.open(path)
+    try:
+        d = doc[0].get_text("dict")
+    finally:
+        doc.close()
+    return next(
+        s["color"]
+        for b in d["blocks"]
+        for l in b.get("lines", [])
+        for s in l["spans"]
+        if s["text"] == text
+    )
+
+
+def test_add_watermark_uses_the_chosen_colour(make_pdf, tmp_path):
+    path = make_pdf(num_pages=1)
+    out_path = str(tmp_path / "red.pdf")
+
+    add_watermark(path, out_path, "DRAFT", color="#ff0000")
+
+    assert _watermark_span_color(out_path, "DRAFT") == 0xFF0000
+
+
+def test_add_watermark_defaults_to_grey(make_pdf, tmp_path):
+    path = make_pdf(num_pages=1)
+    out_path = str(tmp_path / "grey.pdf")
+
+    add_watermark(path, out_path, "DRAFT")
+
+    assert _watermark_span_color(out_path, "DRAFT") == 0x808080
+
+
+def test_add_watermark_rejects_a_malformed_colour(make_pdf, tmp_path):
+    path = make_pdf(num_pages=1)
+    with pytest.raises(PDFError):
+        add_watermark(path, str(tmp_path / "out.pdf"), "DRAFT", color="red")
+
+
 def test_add_watermark_rotates_at_arbitrary_angle(make_pdf, tmp_path):
     path = make_pdf(num_pages=1)
     unrotated_path = str(tmp_path / "wm0.pdf")

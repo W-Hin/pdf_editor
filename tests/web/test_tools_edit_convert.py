@@ -67,6 +67,37 @@ def test_watermark_rejects_non_positive_font_size():
     assert response.status_code == 422
 
 
+def test_watermark_uses_the_chosen_colour():
+    upload = _upload_pdf()
+    response = client.post(
+        "/api/tools/watermark",
+        json={"file_id": upload["id"], "text": "DRAFT", "opacity": 0.3, "color": "#1971c2"},
+    )
+    assert response.status_code == 200
+    out_id = response.json()["outputs"][0]["id"]
+    out = fitz.open(stream=client.get(f"/api/files/{out_id}/download").content, filetype="pdf")
+    try:
+        colors = [
+            s["color"]
+            for b in out[0].get_text("dict")["blocks"]
+            for l in b.get("lines", [])
+            for s in l["spans"]
+            if s["text"] == "DRAFT"
+        ]
+    finally:
+        out.close()
+    assert colors == [0x1971C2]
+
+
+def test_watermark_rejects_a_malformed_colour():
+    upload = _upload_pdf()
+    response = client.post(
+        "/api/tools/watermark",
+        json={"file_id": upload["id"], "text": "DRAFT", "opacity": 0.3, "color": "blue"},
+    )
+    assert response.status_code == 422
+
+
 def test_compress_returns_one_output():
     upload = _upload_pdf()
     response = client.post(

@@ -224,6 +224,7 @@ export default function ToolView() {
       const opacity = fieldValues.opacity ?? 30;
       const fontSize = fieldValues.font_size ?? 40;
       const rotate = fieldValues.rotate ?? 0;
+      const color = fieldValues.color ?? "#808080";
       return (
         <PageGrid
           fileId={primaryFile.id}
@@ -236,6 +237,7 @@ export default function ToolView() {
                     className="page-thumb__watermark-preview"
                     style={{
                       opacity: opacity / 100,
+                      color,
                       fontSize: `${(fontSize / 595) * 100}cqw`,
                       transform: `rotate(${-rotate}deg)`,
                     }}
@@ -483,6 +485,12 @@ export default function ToolView() {
                 step={1}
                 value={fieldValues[field.name]}
                 onChange={(e) => updateField(field.name, Number(e.target.value))}
+              />
+            ) : field.type === "color" ? (
+              <input
+                type="color"
+                value={fieldValues[field.name]}
+                onChange={(e) => updateField(field.name, e.target.value)}
               />
             ) : field.type === "password" ? (
               <input

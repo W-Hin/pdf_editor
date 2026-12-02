@@ -152,9 +152,11 @@ def add_watermark(
     opacity: float = 0.3,
     font_size: float = 40,
     rotate: float = 0,
+    color: str = "#808080",
 ) -> None:
     if not text.strip():
         raise PDFError("Watermark text cannot be empty.")
+    rgb = _hex_to_rgb(color)  # raises PDFError up front on a malformed hex
     doc = open_pdf(input_path)
     try:
         for page in doc:
@@ -175,7 +177,7 @@ def add_watermark(
                 text,
                 fontsize=font_size,
                 fontname="helv",
-                color=(0.5, 0.5, 0.5),
+                color=rgb,
                 fill_opacity=opacity,
                 morph=(center, fitz.Matrix(rotate)),
             )

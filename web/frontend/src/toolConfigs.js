@@ -74,6 +74,7 @@ export const TOOL_CONFIGS = {
     endpoint: "watermark",
     fields: [
       { name: "text", label: "Watermark text", type: "text", default: "" },
+      { name: "color", label: "Text colour", type: "color", default: "#808080" },
       {
         name: "opacity",
         label: "Opacity (%)",

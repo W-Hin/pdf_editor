@@ -175,6 +175,7 @@ class WatermarkRequest(BaseModel):
     # identical guard elsewhere in this file.
     font_size: float = Field(default=40, gt=0)
     rotate: float = 0
+    color: str = Field(default="#808080", pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 @router.post("/watermark")
@@ -184,7 +185,7 @@ def watermark(req: WatermarkRequest):
     input_path = str(storage.resolve_file(req.file_id))
     stem = Path(input_path).stem
     output_path = storage.output_path_for(stem, "_watermarked")
-    add_watermark(input_path, str(output_path), req.text, opacity=req.opacity, font_size=req.font_size, rotate=req.rotate)
+    add_watermark(input_path, str(output_path), req.text, opacity=req.opacity, font_size=req.font_size, rotate=req.rotate, color=req.color)
     return _output_response([output_path], "Add watermark", [Path(input_path).name])
 
 
