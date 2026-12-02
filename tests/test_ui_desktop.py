@@ -1370,6 +1370,7 @@ def test_edit_model_cut_removes_the_source_element():
 
 def test_edit_page_widget_empty_click_in_new_text_mode_opens_a_text_editor():
     model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)  # added text is laid out in page points
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     widget.create_mode = "new_text"
@@ -1391,6 +1392,7 @@ def test_edit_page_widget_empty_click_in_new_text_mode_opens_a_text_editor():
 
 def test_edit_page_widget_typing_and_committing_a_new_text_creates_an_element():
     model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)  # added text is laid out in page points
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     widget.create_mode = "new_text"
@@ -1409,6 +1411,7 @@ def test_edit_page_widget_typing_and_committing_a_new_text_creates_an_element():
 
 def test_edit_page_widget_blank_text_draft_is_discarded_not_committed():
     model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)  # added text is laid out in page points
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     widget.create_mode = "new_text"
@@ -1734,6 +1737,7 @@ def test_edit_page_widget_clicking_elsewhere_commits_the_open_text_draft():
     # calls it" shipped unnoticed. This drives the REAL user gesture -
     # click empty space, type, click somewhere else - end to end.
     model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)  # added text is laid out in page points
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     widget.create_mode = "new_text"
@@ -1746,6 +1750,9 @@ def test_edit_page_widget_clicking_elsewhere_commits_the_open_text_draft():
     elsewhere = QPoint(int(w * 0.8), int(h * 0.8))
     QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, elsewhere)
     QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, elsewhere)
+    # The click also placed a fresh (still empty) box; closing it untouched drops it.
+    assert widget._text_editor is not None
+    widget.commit_open_editors()
 
     assert len(model.elements) == 1
     assert model.elements[0]["text"] == "Committed by clicking away"
@@ -1754,14 +1761,17 @@ def test_edit_page_widget_clicking_elsewhere_commits_the_open_text_draft():
 
 def test_edit_page_widget_opening_a_second_editor_commits_the_first_draft():
     model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)  # added text is laid out in page points
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     widget.create_mode = "new_text"
     widget._open_text_editor_for_new((0.3, 0.3))
     QTest.keyClicks(widget._text_editor, "First")
     widget._open_text_editor_for_new((0.7, 0.7))  # directly opens another
-    assert len(model.elements) == 1
-    assert model.elements[0]["text"] == "First"  # committed, not discarded
+    # "First" is committed, not discarded; the new box exists while it is typed into
+    assert [e["text"] for e in model.elements] == ["First", ""]
+    widget.commit_open_editors()
+    assert [e["text"] for e in model.elements] == ["First"]
 
 
 def test_edit_page_widget_editing_existing_text_is_undoable_to_the_old_text():
@@ -3481,9 +3491,12 @@ def test_edit_pdf_dialog_edit_text_mode_button_is_mutually_exclusive_with_the_ot
     for other in (dlg.new_text_btn, dlg.image_btn, dlg.draw_btn, dlg.shapes_btn, dlg.highlight_btn):
         assert other.isChecked() is False
     assert dlg._page_widgets[0].create_mode == "text"
-    assert dlg._text_options.isHidden() is False
+    # The run styles live in the properties panel and show once a run is open.
+    assert dlg.text_panel.mode == "hint"
+    _dclick_run(dlg._page_widgets[0], 0)
+    assert dlg.text_panel.mode == "run" and not dlg.text_revert_btn.isHidden()
     dlg._set_create_mode("shape")
-    assert dlg.edit_text_btn.isChecked() is False and dlg._text_options.isHidden() is True
+    assert dlg.edit_text_btn.isChecked() is False and dlg.text_panel.mode == "hint"
 
 
 def test_edit_pdf_dialog_pages_opened_while_edit_text_is_active_inherit_that_mode(tmp_path):
@@ -4141,6 +4154,7 @@ def test_new_text_font_pixel_size_follows_the_page_scale():
 
 def test_new_text_editor_and_painted_text_use_the_same_scaled_font():
     model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 800, 1200)  # added text is laid out in page points
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     widget.px_per_pt = 0.5
@@ -4401,7 +4415,9 @@ def test_edit_pdf_dialog_delete_key_is_left_to_an_open_new_text_editor(tmp_path)
     depth = len(dlg.model._undo_stack)
     QTest.keyClick(dlg, Qt.Key_Delete)
     QTest.keyClick(dlg, Qt.Key_Backspace)
-    assert len(dlg.model.elements) == 1 and len(dlg.model._undo_stack) == depth
+    # the shape is untouched; the second element is the open (still empty) new box
+    assert [e["type"] for e in dlg.model.elements] == ["shape", "new_text"]
+    assert len(dlg.model._undo_stack) == depth
 
 
 def test_edit_pdf_dialog_delete_key_is_left_to_an_open_run_editor(tmp_path):
@@ -5187,7 +5203,7 @@ def test_toolbar_has_no_separate_action_or_arrange_rows():
     # in the one toolbar widget; nothing is stacked beneath it but the pages.
     for widget in (
         dlg.select_btn, dlg.eraser_btn, dlg.undo_btn, dlg.redo_btn, dlg.arrange_btn, dlg.copy_btn, dlg.cut_btn,
-        dlg.paste_btn, dlg.delete_btn, dlg._draw_options, dlg._shapes_options, dlg._highlight_options, dlg._text_options,
+        dlg.paste_btn, dlg.delete_btn, dlg._draw_options, dlg._shapes_options, dlg._highlight_options,
     ):
         assert widget.parentWidget() is dlg._toolbar_widget
     outer = dlg.preview_widget.layout()
@@ -5217,13 +5233,13 @@ def test_switching_mode_swaps_the_inline_options():
     dlg = _toolbar_dialog()
     for button, visible in (
         (dlg.draw_btn, "_draw_options"), (dlg.shapes_btn, "_shapes_options"),
-        (dlg.highlight_btn, "_highlight_options"), (dlg.edit_text_btn, "_text_options"),
+        (dlg.highlight_btn, "_highlight_options"), (dlg.edit_text_btn, None),
     ):
         button.click()
-        shown = [n for n in ("_draw_options", "_shapes_options", "_highlight_options", "_text_options") if not getattr(dlg, n).isHidden()]
-        assert shown == [visible]
+        shown = [n for n in ("_draw_options", "_shapes_options", "_highlight_options") if not getattr(dlg, n).isHidden()]
+        assert shown == ([visible] if visible else [])  # Edit Text's styles are in the properties panel
     dlg.select_btn.click()
-    assert all(getattr(dlg, n).isHidden() for n in ("_draw_options", "_shapes_options", "_highlight_options", "_text_options"))
+    assert all(getattr(dlg, n).isHidden() for n in ("_draw_options", "_shapes_options", "_highlight_options"))
 
 
 def test_undo_redo_and_selection_buttons_enable_only_when_they_can_act():
@@ -6103,3 +6119,180 @@ def test_the_run_editor_is_as_wide_as_its_text_so_the_start_of_the_line_is_not_h
     editor = page._run_editor
     assert editor.horizontalScrollBar().maximum() == 0 and editor.horizontalScrollBar().value() == 0
     assert editor.width() >= editor.document().idealWidth()
+
+
+# ---------------------------------------------------------------------------
+# Properties panel: added text is restyled in place (bug 1)
+# ---------------------------------------------------------------------------
+
+
+def _panel_dialog(tmp_path):
+    dlg, src = _dialog_with_text(tmp_path)
+    dlg._set_create_mode("new_text")
+    return dlg, src, dlg._page_widgets[0]
+
+
+def _placed_text(widget, point, text):
+    """Places a box through the real placement path and types into it."""
+    widget._open_text_editor_for_new(point)
+    QTest.keyClicks(widget._text_editor, text)
+
+
+def _exported_page(dlg, src):
+    out = dlg.run_operation([str(src)], dlg.gather_params())
+    doc = fitz.open(out[0])
+    page = doc[0]
+    spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
+    drawings = page.get_drawings()
+    doc.close()
+    return spans, drawings
+
+
+def _restyle_through_panel(panel):
+    panel.family_combo.setCurrentText("times")
+    panel.size_spin.setValue(20)
+    panel.bold_btn.click()
+    panel.italic_btn.click()
+    panel.underline_btn.click()
+    panel.color_swatches["#0000ff"].click()
+    panel.align_buttons["center"].click()
+    panel.spacing_combo.setCurrentText("1.5")
+    panel.border_swatches["#ff0000"].click()
+    panel.background_swatches["#ffff00"].click()
+
+
+_RESTYLED = {
+    "family": "times", "size": 20, "bold": True, "italic": True, "underline": True, "color": "#0000ff",
+    "align": "center", "line_spacing": 1.5, "border_color": "#ff0000", "background_color": "#ffff00",
+}
+
+
+def test_panel_restyles_a_selected_new_text(tmp_path):
+    from app.core.text_layout import layout_text
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.4, 0.5), "Styled")
+    widget.commit_open_editors()
+    el_id = dlg.model.selected_id
+    before = dict(next(e for e in dlg.model.elements if e["id"] == el_id))
+    assert before["size"] == 14 and widget._text_editor is None  # selected, not being edited
+
+    _restyle_through_panel(dlg.text_panel)
+
+    el = next(e for e in dlg.model.elements if e["id"] == el_id)
+    assert {k: el[k] for k in _RESTYLED} == _RESTYLED
+    assert el["height"] > before["height"]
+    spans, drawings = _exported_page(dlg, src)
+    span = next(s for s in spans if s["text"].strip() == "Styled")
+    assert "Nimbus" in span["font"] and "Roman" in span["font"]
+    assert span["flags"] & 16 and span["flags"] & 2  # bold, italic
+    assert span["size"] == pytest.approx(20)
+    assert span["color"] == 0x0000FF
+    line = layout_text("Styled", "times", True, True, 20, 1.5, el["width"] * 595, "center")["lines"][0]
+    assert span["origin"][0] == pytest.approx(el["x"] * 595 + line["x"], abs=0.5)
+    assert any(d.get("fill") and tuple(round(c, 2) for c in d["fill"]) == (1, 1, 0) for d in drawings)
+    assert any(d.get("color") and tuple(round(c, 2) for c in d["color"]) == (1, 0, 0) for d in drawings)
+
+
+def test_panel_restyles_new_text_while_typing(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.4, 0.5), "Typed so far")
+    el_id = widget._editing_element_id
+    assert el_id is not None
+
+    _restyle_through_panel(dlg.text_panel)
+
+    assert widget._text_editor is not None  # still typing
+    assert widget._text_editor.toPlainText() == "Typed so far"
+    assert widget._text_editor.font().pixelSize() == round(20 * widget.px_per_pt)
+    QTest.keyClicks(widget._text_editor, "!")
+    widget.commit_open_editors()
+    el = next(e for e in dlg.model.elements if e["id"] == el_id)
+    assert el["text"] == "Typed so far!"
+    assert {k: el[k] for k in _RESTYLED} == _RESTYLED
+    spans, _ = _exported_page(dlg, src)
+    span = next(s for s in spans if "Typed" in s["text"])
+    assert span["size"] == pytest.approx(20) and span["color"] == 0x0000FF
+
+
+def test_panel_shows_selected_elements_values(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    el_id = dlg.model.add({**_new_text_element(page=1, y=0.5), "size": 30, "family": "courier", "bold": True,
+                           "color": "#ff0000", "align": "right"})
+    dlg.model.select(el_id)
+    panel = dlg.text_panel
+    assert panel.size_spin.value() == 30
+    assert dlg.text_size_spin is panel.size_spin
+    assert panel.family_combo.currentText() == "courier"
+    assert panel.bold_btn.isChecked() and not panel.italic_btn.isChecked()
+    assert panel.align_buttons["right"].isChecked() and not panel.align_buttons["left"].isChecked()
+    assert panel.border_swatches[None].isChecked() and panel.background_swatches[None].isChecked()
+    assert not panel.delete_btn.isHidden() and panel.revert_btn.isHidden()
+    # nothing was written back while the panel showed the values
+    assert len(dlg.model._undo_stack) == 1
+
+
+def test_panel_size_spin_never_writes_zero(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    el_id = dlg.model.add(_new_text_element(page=1, y=0.5))
+    dlg.model.select(el_id)
+    dlg.text_panel.size_spin.setValue(0)
+    el = next(e for e in dlg.model.elements if e["id"] == el_id)
+    assert el["size"] == 4  # the spin's floor, never 0
+    dlg.model.update_text(el_id, size=0)
+    dlg.model.update_text(el_id, size=float("nan"))
+    assert next(e for e in dlg.model.elements if e["id"] == el_id)["size"] == 4
+
+
+def test_empty_new_text_session_leaves_no_undo_step(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, QPoint(int(widget.width() * 0.5), int(widget.height() * 0.5)))
+    assert widget._text_editor is not None
+    assert len(dlg.model.elements) == 1  # the box exists while it is being typed into
+    QTest.keyClicks(widget._text_editor, "  ")
+    dlg.text_panel.bold_btn.click()  # a style change alone does not keep an empty box
+    widget.commit_open_editors()
+    assert dlg.model.elements == []
+    assert dlg.model.can_undo is False
+
+
+def test_typing_session_is_one_undo_step(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, QPoint(int(widget.width() * 0.5), int(widget.height() * 0.5)))
+    QTest.keyClicks(widget._text_editor, "Hello")
+    dlg.text_panel.size_spin.setValue(20)
+    dlg.text_panel.color_swatches["#0000ff"].click()
+    QTest.keyClicks(widget._text_editor, " world")
+    widget.commit_open_editors()
+    assert len(dlg.model._undo_stack) == 1
+    assert dlg.model.elements[0]["text"] == "Hello world"
+    dlg.model.undo()
+    assert dlg.model.elements == []
+    dlg.model.redo()
+    assert dlg.model.elements[0]["size"] == 20 and dlg.model.elements[0]["color"] == "#0000ff"
+    # reopening an existing box and closing it untouched adds no step
+    widget._open_text_editor_for_existing(dlg.model.elements[0])
+    widget.commit_open_editors()
+    assert len(dlg.model._undo_stack) == 1
+
+
+def test_move_after_restyle_keeps_style(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.3, 0.5), "Moved")
+    widget.commit_open_editors()
+    el_id = dlg.model.selected_id
+    dlg.text_panel.size_spin.setValue(24)
+    dlg.text_panel.color_swatches["#0000ff"].click()
+    el = dict(next(e for e in dlg.model.elements if e["id"] == el_id))
+    rect = widget._element_rect_px(el)
+    start = QPoint(rect.center().x(), rect.center().y())
+    end = QPoint(start.x() + 60, start.y() + 40)
+    QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(widget, end)
+    QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, end)
+    moved = next(e for e in dlg.model.elements if e["id"] == el_id)
+    assert moved["x"] == pytest.approx(el["x"] + 60 / widget.width())
+    assert moved["size"] == 24 and moved["color"] == "#0000ff"
+    spans, _ = _exported_page(dlg, src)
+    span = next(s for s in spans if s["text"].strip() == "Moved")
+    assert span["size"] == pytest.approx(24) and span["color"] == 0x0000FF
+    assert span["origin"][0] == pytest.approx(moved["x"] * 595 + 2.0, abs=0.5)

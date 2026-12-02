@@ -12,6 +12,7 @@ from app.core.edit_geometry import (
     clamp_move, element_bounds, polyline_near_point, rect_from_points, rects_intersect, union_bounds,
 )
 from app.core.pdf_ops import text_edit_final_sizes
+from app.core.text_layout import derived_height_fraction
 from app.ui.widgets import box_to_insets, insets_to_box
 
 _PASTE_OFFSET = 0.03
@@ -29,6 +30,17 @@ _MARKER_OPACITY = 0.4
 _ERASER_RADIUS_PX = 8
 # A marquee smaller than this (page fraction, both axes) is a plain click.
 _MIN_MARQUEE_FRACTION = 0.005
+
+# Added text (`new_text`): the style a freshly placed box starts with (the same
+# defaults as the web app and the export), and the line spacings the layout
+# rule allows.
+NEW_TEXT_DEFAULTS = {
+    "family": "helvetica", "bold": False, "italic": False, "underline": False, "size": 14,
+    "color": "#1f2937", "align": "left", "line_spacing": 1.0,
+    "border_color": None, "border_width": 1.0, "background_color": None,
+}
+NEW_TEXT_DEFAULT_WIDTH = 0.25
+LINE_SPACINGS = (1.0, 1.15, 1.5, 2.0)
 
 
 def closest_base14_family(font_name) -> str:
@@ -156,6 +168,24 @@ class EditElementsModel:
     def _snapshot(self) -> list[dict]:
         return [dict(e) for e in self.elements]
 
+    def snapshot(self) -> list[dict]:
+        """A copy of the elements as they are now, for push_undo() later."""
+        return self._snapshot()
+
+    def push_undo(self, snapshot: list[dict]) -> None:
+        """Records `snapshot` (taken before an action that has since mutated
+        the elements in place) as one undo step, and clears redo."""
+        self._undo_stack.append(snapshot)
+        self._redo_stack.clear()
+
+    def page_size_pt(self, page: int) -> tuple[float, float] | None:
+        """The page's displayed (rotation-applied) size in points, or None
+        when it is unknown - added text cannot be laid out without it."""
+        info = self.page_info.get(page)
+        if not info or not info["width_pt"] or not info["height_pt"]:
+            return None
+        return (info["width_pt"], info["height_pt"])
+
     def remove_listener(self, callback) -> None:
         """Unsubscribes a callback previously appended to on_change; a
         no-op if it was never registered (or already removed)."""
@@ -174,8 +204,11 @@ class EditElementsModel:
         self._undo_stack.append(self._snapshot())
         self._redo_stack.clear()
 
-    def add(self, element: dict) -> str:
-        self.commit()
+    def add(self, element: dict, record_undo: bool = True) -> str:
+        """Adds and selects `element`. With record_undo=False no undo step is
+        pushed: an Add Text session records its own when it ends."""
+        if record_undo:
+            self.commit()
         new_id = str(uuid.uuid4())
         el = dict(element)
         el["id"] = new_id
@@ -192,6 +225,50 @@ class EditElementsModel:
             if el["id"] == element_id:
                 el.update(changes)
                 break
+        self._notify()
+
+    def update_text(self, element_id: str, **changes) -> None:
+        """Patches an added-text element in place (NO undo step) and derives its
+        height again from the layout rule. A size that is not a number above 0,
+        or a line spacing the layout does not know, is ignored."""
+        if "size" in changes:
+            size = changes["size"]
+            if not isinstance(size, (int, float)) or isinstance(size, bool) or not math.isfinite(size) or size <= 0:
+                changes.pop("size")
+        if "line_spacing" in changes and changes["line_spacing"] not in LINE_SPACINGS:
+            changes.pop("line_spacing")
+        el = next((e for e in self.elements if e["id"] == element_id), None)
+        if el is None:
+            return
+        el.update(changes)
+        if el["type"] == "new_text":
+            size = self.page_size_pt(el["page"])
+            if size is not None:
+                el["height"] = derived_height_fraction(el, *size)
+        self._notify()
+
+    def finish_text_edit(self, element_id: str, snapshot: list[dict]) -> None:
+        """Ends an Add Text session that began at `snapshot` (the web app's
+        finishTextEdit). A box left empty is removed, with no undo step unless
+        it existed before the session; a box that changed (text, style or
+        order) is one undo step back to `snapshot`."""
+        el = next((e for e in self.elements if e["id"] == element_id), None)
+        if el is None:
+            return
+        before = next((e for e in snapshot if e["id"] == element_id), None)
+        if not el.get("text", "").strip():
+            self.elements = [e for e in self.elements if e["id"] != element_id]
+            if self.selected_id == element_id:
+                self.selected_id = None
+            self.selected_ids = [i for i in self.selected_ids if i != element_id]
+            if before is not None:
+                self.push_undo(snapshot)
+            self._notify()
+            return
+        same_order = before is not None and snapshot.index(before) == self.elements.index(el)
+        if before is not None and before == el and same_order:
+            return
+        self.push_undo(snapshot)
         self._notify()
 
     def remove(self, element_id: str) -> None:
@@ -558,7 +635,8 @@ class EditPageWidget(QWidget):
     creation mode is active - the mode only gates what an empty-space
     click does."""
 
-    run_editor_cursor_moved = Signal()  # the dialog's style row listens to keep itself in step
+    run_editor_cursor_moved = Signal()  # the dialog's properties panel listens to keep itself in step
+    editor_state_changed = Signal()  # a text or run editor opened or closed
 
     def __init__(self, model, page_number: int, parent=None, on_image_click=None):
         super().__init__(parent)
@@ -601,6 +679,10 @@ class EditPageWidget(QWidget):
         self._create_drag: dict | None = None
         self._text_editor: QTextEdit | None = None
         self._editing_element_id: str | None = None
+        self._session_snapshot: list[dict] | None = None  # the elements when the text session began
+        # The style the next placed text box gets (the dialog shares its own
+        # session defaults here, set from the properties panel).
+        self.new_text_defaults: dict = dict(NEW_TEXT_DEFAULTS)
         self.model.on_change.append(self.update)
 
     def set_page_size(self, size: QSize) -> None:
@@ -1177,68 +1259,96 @@ class EditPageWidget(QWidget):
             self.commit_other_editors()
 
     def _open_text_editor_for_new(self, point: tuple[float, float]) -> None:
+        """Places a new text box at `point` in the model straight away (no undo
+        step yet) and opens the editor on it: typing and the properties panel
+        change that element in place, and the session's single undo step is
+        recorded when it ends. Ignored while the page's size is unknown."""
+        size = self.model.page_size_pt(self.page_number)
+        if size is None:
+            return
         self._commit_others()
-        width, height = 0.25, 0.08
-        x = min(max(point[0] - width / 2, 0), 1 - width)
-        y = min(max(point[1] - height / 2, 0), 1 - height)
-        self._editing_element_id = None
-        self._show_text_editor(x, y, width, height, "", {
-            "family": "helvetica", "bold": False, "italic": False,
-            "underline": False, "size": 14, "color": "#1f2937", "align": "left",
-        })
+        self.commit_open_editors()
+        el = {
+            "page": self.page_number, "type": "new_text", **NEW_TEXT_DEFAULTS, **self.new_text_defaults,
+            "text": "", "width": NEW_TEXT_DEFAULT_WIDTH, "x": 0.0, "y": 0.0, "height": 0.0,
+        }
+        el["height"] = derived_height_fraction(el, *size)
+        el["x"] = min(max(point[0] - el["width"] / 2, 0), max(0, 1 - el["width"]))
+        el["y"] = min(max(point[1] - el["height"] / 2, 0), max(0, 1 - el["height"]))
+        snapshot = self.model.snapshot()
+        new_id = self.model.add(el, record_undo=False)
+        self._show_text_editor(new_id, snapshot)
 
     def _open_text_editor_for_existing(self, el: dict) -> None:
         self._commit_others()
-        self._editing_element_id = el["id"]
-        self._show_text_editor(el["x"], el["y"], el["width"], el["height"], el["text"], el)
+        self.commit_open_editors()
+        if not any(e["id"] == el["id"] for e in self.model.elements):
+            return
+        self._show_text_editor(el["id"], self.model.snapshot())
 
-    def _show_text_editor(self, x: float, y: float, width: float, height: float, text: str, style: dict) -> None:
-        if self._text_editor is not None:
-            # Switching straight from one text box to another commits the
-            # outgoing draft rather than discarding it. _commit_text_editor
-            # clears _editing_element_id as part of finishing that element,
-            # so the INCOMING element's id - already set by our caller - is
-            # saved across the call and restored afterwards.
-            incoming_id = self._editing_element_id
-            self._commit_text_editor()
-            self._editing_element_id = incoming_id
+    def editing_text_element(self) -> dict | None:
+        """The added-text element the open editor is typing into, if any."""
+        if self._text_editor is None:
+            return None
+        return next((e for e in self.model.elements if e["id"] == self._editing_element_id), None)
+
+    def _show_text_editor(self, element_id: str, snapshot: list[dict]) -> None:
+        el = next(e for e in self.model.elements if e["id"] == element_id)
         editor = QTextEdit(self)
-        editor.setPlainText(text)
-        editor.setFont(self._qfont_for({**style, "text": text}))
-        rect = self._element_rect_px({"x": x, "y": y, "width": width, "height": height})
-        editor.setGeometry(rect)
+        editor.setPlainText(el["text"])
+        self._text_editor = editor
+        self._editing_element_id = element_id
+        self._session_snapshot = snapshot
+        # Connected after the text is set, so opening a box is not an edit.
+        editor.textChanged.connect(lambda e=editor: self._text_editor_changed(e))
+        self.refresh_text_editor()
         editor.show()
         editor.setFocus()
-        self._text_editor = editor
-        self._pending_style = dict(style)
-        self._pending_box = {"x": x, "y": y, "width": width, "height": height}
+        self.editor_state_changed.emit()
+
+    def _text_editor_changed(self, editor: QTextEdit) -> None:
+        if editor is not self._text_editor:
+            return  # an editor being torn down
+        el = self.editing_text_element()
+        if el is None:
+            return
+        text = editor.toPlainText()
+        if text != el["text"]:
+            self.model.update_text(el["id"], text=text)
+        self.refresh_text_editor()
+
+    def refresh_text_editor(self) -> None:
+        """Keeps the open editor's font and box in step with its element after
+        typing or a restyle."""
+        el = self.editing_text_element()
+        if el is None:
+            return
+        editor = self._text_editor
+        editor.setFont(self._qfont_for(el))
+        rect = self._element_rect_px(el)
+        editor.setGeometry(rect)
+        # Never shorter than the text it holds, or the editor would scroll.
+        needed = int(math.ceil(editor.document().size().height())) + 2 * editor.frameWidth()
+        if needed > rect.height():
+            editor.resize(rect.width(), needed)
 
     def _commit_text_editor(self) -> None:
+        """Ends the Add Text session: the box keeps what was typed (one undo
+        step if anything changed) or, left empty, is removed."""
         if self._text_editor is None:
             return
-        text = self._text_editor.toPlainText()
         editor = self._text_editor
+        el = self.editing_text_element()
+        if el is not None and editor.toPlainText() != el["text"]:
+            self.model.update_text(el["id"], text=editor.toPlainText())
+        element_id, snapshot = self._editing_element_id, self._session_snapshot
         self._text_editor = None
-        editor.deleteLater()
-        if not text.strip():
-            self._editing_element_id = None
-            return
-        element = {
-            "page": self.page_number, "type": "new_text",
-            "x": self._pending_box["x"], "y": self._pending_box["y"],
-            "width": self._pending_box["width"], "height": self._pending_box["height"],
-            "text": text, **{k: self._pending_style[k] for k in ("family", "bold", "italic", "underline", "size", "color", "align")},
-        }
-        if self._editing_element_id is not None:
-            # commit() BEFORE update(), matching add/remove/nudge/reorder:
-            # commit() snapshots the CURRENT (pre-edit) state onto the undo
-            # stack, so mutating first would make the pre-edit text
-            # unrecoverable.
-            self.model.commit()
-            self.model.update(self._editing_element_id, **{k: v for k, v in element.items() if k != "page"})
-        else:
-            self.model.add(element)
         self._editing_element_id = None
+        self._session_snapshot = None
+        editor.deleteLater()
+        self.model.finish_text_edit(element_id, snapshot)
+        self.update()
+        self.editor_state_changed.emit()
 
     def open_run_editor(self, run: dict) -> None:
         """Opens the unified rich-text editor over a detected run, seeded from
@@ -1297,6 +1407,7 @@ class EditPageWidget(QWidget):
                              "initial_segments": segments_from_document(doc, default)}
         editor.cursorPositionChanged.connect(self.run_editor_cursor_moved)
         self.run_editor_cursor_moved.emit()
+        self.editor_state_changed.emit()
         self.update()
 
     def _apply_default_font(self, doc: QTextDocument, default: dict) -> None:
@@ -1315,6 +1426,7 @@ class EditPageWidget(QWidget):
         run = info["run"]
         segments = segments_from_document(editor.document(), info["default"])
         editor.deleteLater()
+        self.editor_state_changed.emit()
         pending = self.model.text_edit_for_run(self.page_number, run["index"])
         default = info["default"]
         # Compared against the seeded document as Qt actually holds it (not

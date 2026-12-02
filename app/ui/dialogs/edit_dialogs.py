@@ -11,7 +11,8 @@ from app.core.compare_pdf import extract_page_texts, diff_page_text, render_page
 from app.core.errors import PDFError
 from app.core.history import default_db_path
 from app.ui.dialogs.base import ToolDialog
-from app.ui.edit_canvas import EditElementsModel, EditPageWidget
+from app.ui.edit_canvas import NEW_TEXT_DEFAULTS, EditElementsModel, EditPageWidget
+from app.ui.edit_properties_panel import TextPropertiesPanel, text_box_warning
 from app.ui.page_zoom import PageZoomMixin, PagePixmapMixin
 from app.ui.previews import page_number_overlay, watermark_overlay
 from app.ui.theme import ACCENT, MUTED_FOREGROUND, icon_pixmap
@@ -993,41 +994,26 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         highlight_row.addLayout(self._make_swatch_row("highlight"))
         bar.addWidget(self._highlight_options)
 
-        self._text_options = QWidget()
-        text_row = QHBoxLayout(self._text_options)
-        self.text_family_combo = QComboBox()
-        self.text_family_combo.addItems(["helvetica", "times", "courier"])
-        self.text_family_combo.currentTextChanged.connect(lambda text: self._apply_text_style(family=text))
-        text_row.addWidget(self.text_family_combo)
-        self.text_size_spin = QSpinBox()
-        self.text_size_spin.setRange(4, 200)
-        self.text_size_spin.setValue(12)
-        # Typed digits must not apply (and refocus the editor) one at a time.
-        self.text_size_spin.setKeyboardTracking(False)
-        self.text_size_spin.valueChanged.connect(lambda value: self._apply_text_style(size=value))
-        text_row.addWidget(self.text_size_spin)
-        self.text_bold_btn = QPushButton("B")
-        self.text_bold_btn.setCheckable(True)
-        self.text_bold_btn.setFocusPolicy(Qt.NoFocus)
-        self.text_bold_btn.clicked.connect(lambda checked: self._apply_text_style(bold=checked))
-        text_row.addWidget(self.text_bold_btn)
-        self.text_italic_btn = QPushButton("I")
-        self.text_italic_btn.setCheckable(True)
-        self.text_italic_btn.setFocusPolicy(Qt.NoFocus)
-        self.text_italic_btn.clicked.connect(lambda checked: self._apply_text_style(italic=checked))
-        text_row.addWidget(self.text_italic_btn)
-        self.text_revert_btn = QPushButton("Revert")
-        self.text_revert_btn.setFocusPolicy(Qt.NoFocus)
-        self.text_revert_btn.clicked.connect(self._revert_open_run)
-        text_row.addWidget(self.text_revert_btn)
-        bar.addWidget(self._text_options)
+        # Added-text styling and the selected element's actions live in the
+        # properties side panel (see build_options); the old run-style names
+        # are kept as aliases of its controls.
+        self.text_panel = TextPropertiesPanel(self._PALETTE)
+        self.text_panel.pick_color = lambda initial: self._get_color_dialog(initial)
+        self.text_panel.changed.connect(lambda patch: self._apply_text_style(**patch))
+        self.text_panel.action.connect(self._panel_action)
+        self.text_family_combo = self.text_panel.family_combo
+        self.text_size_spin = self.text_panel.size_spin
+        self.text_bold_btn = self.text_panel.bold_btn
+        self.text_italic_btn = self.text_panel.italic_btn
+        self.text_revert_btn = self.text_panel.revert_btn
+        # The style the next Add Text box gets, kept for the session.
+        self._text_defaults = dict(NEW_TEXT_DEFAULTS)
 
         self._width_combos = {"draw": self.draw_width_combo, "shape": self.shape_width_combo, "marker": self.marker_width_combo}
 
         self._draw_options.setVisible(False)
         self._shapes_options.setVisible(False)
         self._highlight_options.setVisible(False)
-        self._text_options.setVisible(False)
 
         bar.addWidget(self._divider())
         self.zoom_out_btn = self._toolbar_icon("magnifying-glass-minus", "Zoom out", "Zoom out (Ctrl+-, or Ctrl+scroll)", lambda: self._set_zoom(self._zoom_index - 1))
@@ -1058,7 +1044,9 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
 
         self.model = EditElementsModel()
         self.model.on_change.append(self._refresh_toolbar_state)
+        self.model.on_change.append(self._refresh_text_panel)
         self._refresh_toolbar_state()
+        self._refresh_text_panel()
         self._refresh_zoom_controls()
 
         for keys, action in (
@@ -1068,6 +1056,10 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         ):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(lambda a=action: self._handle_shortcut(a))
+
+    def build_options(self, container: QWidget) -> None:
+        layout = QVBoxLayout(container)
+        layout.addWidget(self.text_panel)
 
     # (mode key, tooltip / label, icon, attribute) in the web toolbar's order.
     _MODES = (
@@ -1192,6 +1184,7 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         return self._create_mode if self._create_mode in self._tool_colors else None
 
     def _apply_style_to(self, widget) -> None:
+        widget.new_text_defaults = self._text_defaults  # shared: a panel change reaches every page
         widget.shape_type = self._shape_type
         widget.filled = self._filled
         widget.draw_tool = self._draw_tool
@@ -1223,7 +1216,6 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         self.model.clear_selection()
         self._create_mode = mode
         self._refresh_mode_buttons()
-        self._text_options.setVisible(mode == "text")
         self._draw_options.setVisible(mode == "draw")
         self._shapes_options.setVisible(mode == "shape")
         self._highlight_options.setVisible(mode == "highlight")
@@ -1233,6 +1225,7 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         # Switching tool is what swaps the newly-active tool's own colour
         # and width onto the page widgets, which keep one value each.
         self._push_style_to_widgets()
+        self._refresh_text_panel()
 
     def _set_shape_type(self, shape_type: str) -> None:
         self._shape_type = shape_type
@@ -1305,10 +1298,48 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
     def _open_run_widget(self):
         return next((w for w in self._page_widgets if w._run_editor is not None), None)
 
+    def _editing_text_widget(self):
+        return next((w for w in self._page_widgets if w.editing_text_element() is not None), None)
+
+    def _selected_new_text(self) -> dict | None:
+        el = next((e for e in self.model.elements if e["id"] == self.model.selected_id), None)
+        return el if el is not None and el["type"] == "new_text" else None
+
+    _RUN_STYLE_KEYS = ("family", "size", "bold", "italic")
+
     def _apply_text_style(self, **patch) -> None:
+        """A properties-panel change. An open Edit Text run editor takes the
+        run styles; else the added-text box being typed into (inside its
+        session, so no undo step of its own) or the selected one (one undo
+        step); else it becomes the style of the next box placed."""
         widget = self._open_run_widget()
         if widget is not None:
-            widget.apply_run_style(**patch)
+            run_patch = {k: v for k, v in patch.items() if k in self._RUN_STYLE_KEYS}
+            if run_patch:
+                widget.apply_run_style(**run_patch)
+            return
+        editing = self._editing_text_widget()
+        if editing is not None:
+            self.model.update_text(editing.editing_text_element()["id"], **patch)
+            editing.refresh_text_editor()
+            editing._text_editor.setFocus()
+        else:
+            selected = self._selected_new_text()
+            if selected is not None:
+                if any(selected.get(k) != v for k, v in patch.items()):
+                    self.model.commit()
+                    self.model.update_text(selected["id"], **patch)
+            else:
+                self._text_defaults.update(patch)
+        self._refresh_text_panel()
+
+    def _panel_action(self, action: str) -> None:
+        if action == "revert":
+            self._revert_open_run()
+        elif action == "delete":
+            self._toolbar_action("delete")
+        elif action in ("front", "back"):
+            self._reorder_from_toolbar(action)
 
     def _revert_open_run(self) -> None:
         widget = self._open_run_widget()
@@ -1317,21 +1348,28 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
             self._sync_text_style_row()
 
     def _sync_text_style_row(self) -> None:
-        """Shows the style at the open run editor's cursor in the row's
-        controls (signals blocked so reading state never writes it back)."""
-        widget = self._open_run_widget()
-        state = widget.run_editor_state() if widget is not None else None
-        if state is None:
-            return
-        controls = (self.text_family_combo, self.text_size_spin, self.text_bold_btn, self.text_italic_btn)
-        for control in controls:
-            control.blockSignals(True)
-        self.text_family_combo.setCurrentText(state["family"])
-        self.text_size_spin.setValue(int(round(state["size"])))
-        self.text_bold_btn.setChecked(state["bold"])
-        self.text_italic_btn.setChecked(state["italic"])
-        for control in controls:
-            control.blockSignals(False)
+        """The open run editor's cursor moved: show the style there."""
+        self._refresh_text_panel()
+
+    def _refresh_text_panel(self) -> None:
+        """Shows what the properties panel acts on: the box being typed into,
+        else an open run editor, else the selected element, else (in Add Text)
+        the next box's style, else a hint."""
+        panel = self.text_panel
+        editing = self._editing_text_widget()
+        selected = self._selected_new_text()
+        run_widget = self._open_run_widget()
+        if editing is not None or (run_widget is None and selected is not None):
+            el = editing.editing_text_element() if editing is not None else selected
+            panel.show_state("new_text", {**NEW_TEXT_DEFAULTS, **el}, text_box_warning(el))
+        elif run_widget is not None:
+            panel.show_state("run", run_widget.run_editor_state(), None)
+        elif self.model.has_selected_element:
+            panel.show_state("element", None, None)
+        elif self._create_mode == "new_text":
+            panel.show_state("defaults", self._text_defaults, None)
+        else:
+            panel.show_state("hint", None, None)
 
     def _prompt_for_image(self, widget, point: tuple[float, float]) -> None:
         # Takes the page WIDGET, not a page number: self._page_widgets is
@@ -1430,9 +1468,12 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
                 widget.deleteLater()
         self._page_widgets = []
         self.model.remove_listener(self._refresh_toolbar_state)
+        self.model.remove_listener(self._refresh_text_panel)
         self.model = EditElementsModel()
         self.model.on_change.append(self._refresh_toolbar_state)
+        self.model.on_change.append(self._refresh_text_panel)
         self._refresh_toolbar_state()
+        self._refresh_text_panel()
         self._input_path = paths[0] if paths else None
         if self._input_path is None:
             return
@@ -1457,6 +1498,7 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
             self.model.set_page_text_info(page_num, runs, rotation, width_pt, height_pt)
             widget = EditPageWidget(self.model, page_num)
             widget.run_editor_cursor_moved.connect(self._sync_text_style_row)
+            widget.editor_state_changed.connect(self._refresh_text_panel)
             # The callback closes over the WIDGET itself rather than a page
             # number, so it can never index into the wrong page's widget.
             widget.commit_other_editors = lambda w=widget: self._commit_open_editors_except(w)
