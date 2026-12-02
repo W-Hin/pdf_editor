@@ -6655,3 +6655,79 @@ def test_off_page_flag_follows_the_layout_height_not_the_stored_one():
     model.update(el_id, y=0.5, height=0.6)  # stale the other way: the layout fits on the page
     img = _render_widget(widget)
     assert not any(_is_red(img.pixelColor(x, y)) for x in range(110, 240, 8) for y in range(295, 600, 4))
+
+
+def _menu_action(editor, name):
+    menu = editor._build_context_menu()
+    return menu, next(a for a in menu.actions() if a.objectName() == name)
+
+
+def test_context_menu_undo_undoes_typing_after_a_layout_restyle(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.3, 0.5), "Hello")
+    editor = widget._text_editor
+    dlg.text_panel.size_spin.setValue(24)  # leaves a layout-format step on the editor's stack
+    menu, undo = _menu_action(editor, "edit-undo")
+    assert undo.isEnabled()
+    undo.trigger()
+    assert editor.toPlainText() == ""
+    assert widget.editing_text_element()["text"] == ""
+    menu.deleteLater()
+    widget.commit_open_editors()
+
+
+def test_undo_across_a_restyle_steps_back_through_each_typing(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.3, 0.5), "Hi")
+    editor = widget._text_editor
+    dlg.text_panel.size_spin.setValue(24)
+    from PySide6.QtGui import QTextCursor
+    editor.moveCursor(QTextCursor.End)
+    QTest.keyClicks(editor, " there")
+    QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+    assert editor.toPlainText() == "Hi"
+    QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+    assert editor.toPlainText() == ""
+    widget.commit_open_editors()
+
+
+def test_undo_with_nothing_to_undo_leaves_the_text_alone(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    el_id = dlg.model.add(_new_text_element(page=1, y=0.5, text="Kept"))
+    widget._open_text_editor_for_existing(next(e for e in dlg.model.elements if e["id"] == el_id))
+    editor = widget._text_editor
+    assert not editor.document().isUndoAvailable()
+    QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+    assert editor.toPlainText() == "Kept"
+    assert widget.editing_text_element()["text"] == "Kept"
+    widget.commit_open_editors()
+
+
+@pytest.mark.parametrize("redo_key", [(Qt.Key_Y, Qt.ControlModifier), (Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier)])
+def test_redo_after_an_undo_restores_the_typing(tmp_path, redo_key):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.3, 0.5), "Hello")
+    editor = widget._text_editor
+    dlg.text_panel.color_swatches["#0000ff"].click()  # a restyle that leaves the layout as it was
+    QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+    assert editor.toPlainText() == ""
+    QTest.keyClick(editor, *redo_key)
+    assert editor.toPlainText() == "Hello"
+    assert widget.editing_text_element()["text"] == "Hello"
+    widget.commit_open_editors()
+
+
+def test_panel_duplicate_while_typing_commits_the_box_then_copies_it(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.3, 0.5), "Typed")
+    assert dlg.text_panel.duplicate_btn.isEnabled()
+    dlg.text_panel.duplicate_btn.click()
+    assert widget._text_editor is None
+    original, copy = dlg.model.elements
+    assert original["text"] == copy["text"] == "Typed"
+    assert dlg.model.selected_id == copy["id"]
+    assert copy["x"] == pytest.approx(original["x"] + 0.03)
+    dlg._handle_shortcut("undo")  # the duplicate
+    assert [e["id"] for e in dlg.model.elements] == [original["id"]]
+    dlg._handle_shortcut("undo")  # the Add Text session
+    assert dlg.model.elements == []

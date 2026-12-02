@@ -188,8 +188,12 @@ def _format_editor_document(doc: QTextDocument, padding: float, top_margin: floa
 
 
 class _AddTextEdit(QTextEdit):
-    """The Add Text editor. Undo (Ctrl+Z) goes to `on_undo`, which skips the
-    layout-format steps a restyle leaves (see _format_editor_document)."""
+    """The Add Text editor. Undo (Ctrl+Z and the right-click menu's Undo) goes
+    to `on_undo`, which skips the layout-format steps a restyle leaves (see
+    _format_editor_document); Qt's own undo would revert such a step, the
+    refresh would re-apply it as a new one, and the text would never change.
+    Redo needs no such help: redoing a format step lands on the current
+    layout, so the refresh adds nothing."""
 
     def __init__(self, parent, on_undo):
         super().__init__(parent)
@@ -201,6 +205,20 @@ class _AddTextEdit(QTextEdit):
             e.accept()
             return
         super().keyPressEvent(e)
+
+    def _build_context_menu(self):
+        """Qt's standard menu, with its Undo routed through `on_undo`."""
+        menu = self.createStandardContextMenu()
+        for action in menu.actions():
+            if action.objectName() == "edit-undo":
+                action.triggered.disconnect()
+                action.triggered.connect(lambda _checked=False: self._on_undo())
+        return menu
+
+    def contextMenuEvent(self, e) -> None:
+        menu = self._build_context_menu()
+        menu.exec(e.globalPos())
+        menu.deleteLater()
 
 
 class _RunTextEdit(QTextEdit):
@@ -1187,17 +1205,26 @@ class EditPageWidget(QWidget):
             "tol": {"x": _SNAP_PX / w if w else 0, "y": _SNAP_PX / h if h else 0},
         }
 
-    def _snapped_move(self, box: dict | None, dx: float, dy: float, snap: dict, snapping: bool, guides: list) -> tuple[float, float]:
-        """(dx, dy) clamped so `box` stays on the page, then snapped where the
-        clamp puts it and clamped again; the snap's guides go into `guides`."""
+    @staticmethod
+    def _snapped_move(box: dict | None, dx: float, dy: float, snap: dict, snapping: bool) -> tuple[float, float, list[dict]]:
+        """(dx, dy, guides): the move clamped so `box` stays on the page, then
+        snapped where the clamp puts it and clamped again."""
         if box is None:
-            return dx, dy
+            return dx, dy, []
         dx, dy = clamp_move(box, dx, dy)
-        if snapping:
-            s = snap_move(shift_box(box, dx, dy), snap["candidates"], snap["tol"]["x"], snap["tol"]["y"])
-            dx, dy = clamp_move(box, dx + s["dx"], dy + s["dy"])
-            guides.extend(s["guides"])
-        return dx, dy
+        if not snapping:
+            return dx, dy, []
+        s = snap_move(shift_box(box, dx, dy), snap["candidates"], snap["tol"]["x"], snap["tol"]["y"])
+        dx, dy = clamp_move(box, dx + s["dx"], dy + s["dy"])
+        return dx, dy, s["guides"]
+
+    @staticmethod
+    def _snap_axis(snap: dict, axis: str, value: float, snapping: bool) -> tuple[float, list[dict]]:
+        """(value, guides): one moving edge of a resize, snapped."""
+        if not snapping:
+            return value, []
+        value, guide = snap_edge(value, snap["candidates"][axis], snap["tol"][axis])
+        return value, ([{"axis": axis, "pos": guide["pos"]}] if guide is not None else [])
 
     def _show_snap_guides(self, guides: list[dict], box: dict | None) -> None:
         kept = guides_on_box(guides, box)
@@ -1208,8 +1235,7 @@ class EditPageWidget(QWidget):
     def _move_group_drag(self, point: tuple[float, float], snapping: bool = True) -> None:
         drag = self._group_drag
         dx, dy = point[0] - drag["start"][0], point[1] - drag["start"][1]
-        guides: list[dict] = []
-        dx, dy = self._snapped_move(drag["box"], dx, dy, drag["snap"], snapping, guides)
+        dx, dy, guides = self._snapped_move(drag["box"], dx, dy, drag["snap"], snapping)
         self._show_snap_guides(guides, drag["box"] and shift_box(drag["box"], dx, dy))
         changes = self.model.group_changes(drag["ids"], dx, dy, drag["base"])
         current = {el["id"]: el for el in self.model.elements}
@@ -1289,21 +1315,12 @@ class EditPageWidget(QWidget):
         # snap, and a guide shows only while the box still lies on it.
         snapping = not (e.modifiers() & Qt.AltModifier)
         guides: list[dict] = []
-
-        def snap_axis(axis: str, value: float) -> float:
-            if not snapping:
-                return value
-            value, guide = snap_edge(value, snap["candidates"][axis], snap["tol"][axis])
-            if guide is not None:
-                guides.append({"axis": axis, "pos": guide["pos"]})
-            return value
-
         if self._drag["mode"] == "move":
             # Always translated from the PRE-gesture snapshot by the drag's
             # total delta (never incrementally), so re-clamping on every
             # intermediate move is stable: dragging past the edge and back
             # returns the element to where the cursor actually is.
-            dx, dy = self._snapped_move(self._drag["start_box"], dx, dy, snap, snapping, guides)
+            dx, dy, guides = self._snapped_move(self._drag["start_box"], dx, dy, snap, snapping)
             changes = self.model.clamped_translate(sp, dx, dy)
             unmoved = False
             if sp["type"] == "text_edit" and sp.get("x") is None:
@@ -1314,13 +1331,17 @@ class EditPageWidget(QWidget):
                 self._apply_drag(**changes)
         elif self._drag["mode"] == "resize-corner":
             if sp["type"] == "shape":
-                new_x1 = min(max(snap_axis("x", sp["x1"] + dx), 0), 1)
-                new_y1 = min(max(snap_axis("y", sp["y1"] + dy), 0), 1)
-                self._apply_drag(x1=new_x1, y1=new_y1)
+                x1, gx = self._snap_axis(snap, "x", sp["x1"] + dx, snapping)
+                y1, gy = self._snap_axis(snap, "y", sp["y1"] + dy, snapping)
+                guides = gx + gy
+                self._apply_drag(x1=min(max(x1, 0), 1), y1=min(max(y1, 0), 1))
             elif sp["type"] == "highlight":
                 box = insets_to_box({"top": sp["top"], "left": sp["left"], "right": sp["right"], "bottom": sp["bottom"]})
-                new_x1 = min(max(snap_axis("x", box["x1"] + dx), box["x0"] + _MIN_DRAG_FRACTION), 1)
-                new_y1 = min(max(snap_axis("y", box["y1"] + dy), box["y0"] + _MIN_DRAG_FRACTION), 1)
+                x1, gx = self._snap_axis(snap, "x", box["x1"] + dx, snapping)
+                y1, gy = self._snap_axis(snap, "y", box["y1"] + dy, snapping)
+                guides = gx + gy
+                new_x1 = min(max(x1, box["x0"] + _MIN_DRAG_FRACTION), 1)
+                new_y1 = min(max(y1, box["y0"] + _MIN_DRAG_FRACTION), 1)
                 self._apply_drag(right=1 - new_x1, bottom=1 - new_y1)
             elif sp["type"] == "image":
                 aspect = sp["height"] / sp["width"]
@@ -1330,16 +1351,22 @@ class EditPageWidget(QWidget):
                     # Width and height move together, so snap whichever of the
                     # right and bottom edges is nearer its line (in screen px).
                     right, bottom = sp["x"] + desired, sp["y"] + desired * aspect
-                    vx, gx = snap_edge(right, snap["candidates"]["x"], snap["tol"]["x"])
-                    vy, gy = snap_edge(bottom, snap["candidates"]["y"], snap["tol"]["y"])
-                    off_x = abs(vx - right) / snap["tol"]["x"] if gx else math.inf
-                    off_y = abs(vy - bottom) / snap["tol"]["y"] if gy else math.inf
+                    vx, gx = self._snap_axis(snap, "x", right, snapping)
+                    vy, gy = self._snap_axis(snap, "y", bottom, snapping)
+
+                    def off(value, edge, found, tol):
+                        # How far the snap moved the edge, in tolerances (a
+                        # zero tolerance only ever snaps an edge already on a line).
+                        if not found:
+                            return math.inf
+                        return abs(value - edge) / tol if tol else 0.0
+
+                    off_x = off(vx, right, gx, snap["tol"]["x"])
+                    off_y = off(vy, bottom, gy, snap["tol"]["y"])
                     if gx and off_x <= off_y:
-                        desired = vx - sp["x"]
-                        guides.append({"axis": "x", "pos": vx})
+                        desired, guides = vx - sp["x"], gx
                     elif gy:
-                        desired = (vy - sp["y"]) / aspect
-                        guides.append({"axis": "y", "pos": vy})
+                        desired, guides = (vy - sp["y"]) / aspect, gy
                 width = max(_MIN_TEXT_WIDTH_FRACTION, min(desired, width_cap))
                 height = width * aspect
                 self._apply_drag(width=width, height=height)
@@ -1347,18 +1374,18 @@ class EditPageWidget(QWidget):
             # Width only; the height follows from the layout, as in the export.
             page_size = self.model.page_size_pt(sp["page"])
             min_width = _min_box_width_pt(sp) / page_size[0] if page_size else _MIN_TEXT_WIDTH_FRACTION
-            right = snap_axis("x", sp["x"] + sp["width"] + dx)
+            right, guides = self._snap_axis(snap, "x", sp["x"] + sp["width"] + dx, snapping)
             width = min(max(min_width, right - sp["x"]), 1 - sp["x"])
             changes = {"width": width}
             if page_size:
                 changes["height"] = derived_height_fraction({**sp, "width": width}, *page_size)
             self._apply_drag(**changes)
         elif self._drag["mode"] == "resize-width":
-            right = snap_axis("x", sp["x"] + sp["width"] + dx)
+            right, guides = self._snap_axis(snap, "x", sp["x"] + sp["width"] + dx, snapping)
             width = max(_MIN_TEXT_WIDTH_FRACTION, min(right - sp["x"], 1 - sp["x"]))
             self._apply_drag(width=width)
         elif self._drag["mode"] == "resize-height":
-            bottom = snap_axis("y", sp["y"] + sp["height"] + dy)
+            bottom, guides = self._snap_axis(snap, "y", sp["y"] + sp["height"] + dy, snapping)
             height = max(_MIN_TEXT_HEIGHT_FRACTION, min(bottom - sp["y"], 1 - sp["y"]))
             self._apply_drag(height=height)
         current = next((el for el in self.model.elements if el["id"] == self._drag["id"]), None)
