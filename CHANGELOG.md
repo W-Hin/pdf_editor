@@ -5,6 +5,20 @@ and the **desktop app** (PySide6) by `PDFEditorDesktopSetup.exe` (also runnable 
 source with `python -m app.main`). Both share the same PDF engine in `app/core/`, so a
 change to the engine lands in both.
 
+## Unreleased
+
+- **Edit PDF added text now exports exactly as you see it (web and desktop):** one layout
+  rule is shared by the preview and the export, so wrapping, spacing and position match.
+  The box grows with its text, and curly quotes, dashes and the euro sign print correctly.
+- **Full text styling with a properties panel in both apps:** font, size, bold, italic,
+  underline, colour, alignment, line spacing, border and background fill, all editable on
+  a selected text box. **Duplicate** (Ctrl+D) copies a box, and snap-and-align guides help
+  you line things up.
+- **Add watermark: choose the text colour (web and desktop).**
+- **Fixed:** added text no longer loses lines that did not fit its box; the web preview
+  now draws added text at the page's true scale, so its wrapping matches the export; and
+  choosing a colour no longer ends the edit, so what you set is what exports.
+
 ## 0.19.0 — 2026-09-22
 
 - **Desktop tools now open as a chooser, then a workspace:** pick a file, then work on
