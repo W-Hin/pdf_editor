@@ -1750,9 +1750,8 @@ def test_edit_page_widget_clicking_elsewhere_commits_the_open_text_draft():
     elsewhere = QPoint(int(w * 0.8), int(h * 0.8))
     QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, elsewhere)
     QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, elsewhere)
-    # The click also placed a fresh (still empty) box; closing it untouched drops it.
-    assert widget._text_editor is not None
-    widget.commit_open_editors()
+    # The click only ends the session: it does not also place a new box.
+    assert widget._text_editor is None
 
     assert len(model.elements) == 1
     assert model.elements[0]["text"] == "Committed by clicking away"
@@ -3882,6 +3881,9 @@ def test_clicking_page_two_commits_page_ones_new_text_editor(tmp_path):
     QTest.mouseClick(w2, Qt.LeftButton, Qt.NoModifier, QPoint(60, 300))
     assert w1._text_editor is None
     assert [e["text"] for e in dlg.model.elements if e["type"] == "new_text" and e["page"] == 1] == ["Draft one"]
+    # That click only ended page one's session; the next one places on page two.
+    assert w2._text_editor is None and len(dlg.model.elements) == 1
+    QTest.mouseClick(w2, Qt.LeftButton, Qt.NoModifier, QPoint(60, 300))
     assert w2._text_editor is not None
     assert sum(1 for w in dlg._page_widgets if w._text_editor is not None) == 1
 
@@ -6170,7 +6172,10 @@ _RESTYLED = {
 def test_panel_restyles_a_selected_new_text(tmp_path):
     from app.core.text_layout import layout_text
     dlg, src, widget = _panel_dialog(tmp_path)
+    page_w, page_h = dlg.model.page_size_pt(1)
     _placed_text(widget, (0.4, 0.5), "Styled")
+    QTest.keyClick(widget._text_editor, Qt.Key_Return)
+    QTest.keyClicks(widget._text_editor, "Second")
     widget.commit_open_editors()
     el_id = dlg.model.selected_id
     before = dict(next(e for e in dlg.model.elements if e["id"] == el_id))
@@ -6187,8 +6192,16 @@ def test_panel_restyles_a_selected_new_text(tmp_path):
     assert span["flags"] & 16 and span["flags"] & 2  # bold, italic
     assert span["size"] == pytest.approx(20)
     assert span["color"] == 0x0000FF
-    line = layout_text("Styled", "times", True, True, 20, 1.5, el["width"] * 595, "center")["lines"][0]
-    assert span["origin"][0] == pytest.approx(el["x"] * 595 + line["x"], abs=0.5)
+    layout = layout_text("Styled\nSecond", "times", True, True, 20, 1.5, el["width"] * page_w, "center")
+    line = layout["lines"][0]
+    assert span["origin"][0] == pytest.approx(el["x"] * page_w + line["x"], abs=0.5)
+    second = next(s for s in spans if s["text"].strip() == "Second")
+    assert second["origin"][1] - span["origin"][1] == pytest.approx(20 * 1.2 * 1.5, abs=0.5)  # line spacing 1.5
+    # underline: a blue line under the first line, offset size * 0.15 below its baseline
+    underline_y = span["origin"][1] + layout["underline"]["offset"]
+    blue_lines = [it for d in drawings if d.get("color") and tuple(round(c, 2) for c in d["color"]) == (0, 0, 1)
+                  for it in d["items"] if it[0] == "l"]
+    assert any(abs(a.y - underline_y) < 0.5 and abs(a.x - span["origin"][0]) < 0.5 for _op, a, _b in blue_lines)
     assert any(d.get("fill") and tuple(round(c, 2) for c in d["fill"]) == (1, 1, 0) for d in drawings)
     assert any(d.get("color") and tuple(round(c, 2) for c in d["color"]) == (1, 0, 0) for d in drawings)
 
@@ -6296,3 +6309,40 @@ def test_move_after_restyle_keeps_style(tmp_path):
     span = next(s for s in spans if s["text"].strip() == "Moved")
     assert span["size"] == pytest.approx(24) and span["color"] == 0x0000FF
     assert span["origin"][0] == pytest.approx(moved["x"] * 595 + 2.0, abs=0.5)
+
+
+def test_a_click_that_ends_a_text_session_places_nothing_and_the_next_click_places(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    first = QPoint(int(widget.width() * 0.3), int(widget.height() * 0.5))
+    QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, first)
+    QTest.keyClicks(widget._text_editor, "One")
+    elsewhere = QPoint(int(widget.width() * 0.6), int(widget.height() * 0.8))
+    QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, elsewhere)
+    assert widget._text_editor is None
+    assert [e["text"] for e in dlg.model.elements] == ["One"]
+    QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, elsewhere)
+    assert widget._text_editor is not None
+    assert len(dlg.model.elements) == 2
+
+
+def test_panel_change_with_nothing_selected_styles_the_next_placed_box(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    assert dlg.text_panel.mode == "defaults"
+    dlg.text_panel.size_spin.setValue(22)
+    dlg.text_panel.family_combo.setCurrentText("times")
+    assert dlg.model.elements == [] and dlg.model.can_undo is False
+    assert dlg.text_panel.size_spin.value() == 22  # still shown as the next box's style
+    _placed_text(widget, (0.4, 0.5), "Next")
+    el = widget.editing_text_element()
+    assert el["size"] == 22 and el["family"] == "times"
+
+
+def test_an_invalid_patch_on_a_selected_box_pushes_no_undo_step(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    el_id = dlg.model.add(_new_text_element(page=1, y=0.5))
+    dlg.model.select(el_id)
+    depth = len(dlg.model._undo_stack)
+    dlg._apply_text_style(size=0)
+    dlg._apply_text_style(line_spacing=3.0)
+    assert len(dlg.model._undo_stack) == depth
+    assert next(e for e in dlg.model.elements if e["id"] == el_id)["size"] == 14

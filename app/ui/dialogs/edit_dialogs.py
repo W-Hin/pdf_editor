@@ -1301,10 +1301,15 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         for widget in self._page_widgets:
             widget.commit_open_editors()
 
-    def _commit_open_editors_except(self, keep) -> None:
+    def _commit_open_editors_except(self, keep) -> bool:
+        """Commits every other page's editor; True if one of them was an open
+        Add Text session (so the press that ended it places no new box)."""
+        ended_text_session = False
         for widget in self._page_widgets:
             if widget is not keep:
+                ended_text_session = ended_text_session or widget.editing_text_element() is not None
                 widget.commit_open_editors()
+        return ended_text_session
 
     def _toolbar_action(self, action: str) -> None:
         """A toolbar CLICK (unlike a keyboard shortcut, whose keystroke
@@ -1344,15 +1349,17 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         if editing is not None:
             self.model.update_text(editing.editing_text_element()["id"], **patch)
             editing.refresh_text_editor()
-            editing._text_editor.setFocus()
+            editing.focus_text_editor()
         else:
             selected = self._selected_new_text()
             if selected is not None:
+                # Validated first, so a value update_text would drop pushes no empty undo step.
+                patch = self.model.valid_text_patch(patch)
                 if any(selected.get(k) != v for k, v in patch.items()):
                     self.model.commit()
                     self.model.update_text(selected["id"], **patch)
             else:
-                self._text_defaults.update(patch)
+                self._text_defaults.update(self.model.valid_text_patch(patch))
         self._refresh_text_panel()
 
     def _panel_action(self, action: str) -> None:

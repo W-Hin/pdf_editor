@@ -227,16 +227,24 @@ class EditElementsModel:
                 break
         self._notify()
 
+    @staticmethod
+    def valid_text_patch(changes: dict) -> dict:
+        """`changes` without the values update_text ignores: a size that is not
+        a number above 0, or a line spacing the layout does not know."""
+        clean = dict(changes)
+        if "size" in clean:
+            size = clean["size"]
+            if not isinstance(size, (int, float)) or isinstance(size, bool) or not math.isfinite(size) or size <= 0:
+                clean.pop("size")
+        if "line_spacing" in clean and clean["line_spacing"] not in LINE_SPACINGS:
+            clean.pop("line_spacing")
+        return clean
+
     def update_text(self, element_id: str, **changes) -> None:
         """Patches an added-text element in place (NO undo step) and derives its
-        height again from the layout rule. A size that is not a number above 0,
-        or a line spacing the layout does not know, is ignored."""
-        if "size" in changes:
-            size = changes["size"]
-            if not isinstance(size, (int, float)) or isinstance(size, bool) or not math.isfinite(size) or size <= 0:
-                changes.pop("size")
-        if "line_spacing" in changes and changes["line_spacing"] not in LINE_SPACINGS:
-            changes.pop("line_spacing")
+        height again from the layout rule. Invalid values are ignored (see
+        valid_text_patch)."""
+        changes = self.valid_text_patch(changes)
         el = next((e for e in self.elements if e["id"] == element_id), None)
         if el is None:
             return
@@ -835,6 +843,10 @@ class EditPageWidget(QWidget):
         if e.button() != Qt.LeftButton:
             return
         self.setFocus()
+        # Whether an Add Text session (on any page) was open when this press
+        # arrived: the press then only ends it and never also places a new box
+        # (the web app's shouldPlaceNewText).
+        ended_text_session = self._text_editor is not None
         # THE commit path for an open text draft in the real running app:
         # clicking anywhere else on the page finishes whatever is being
         # typed, before any hit-testing runs (so the click itself then
@@ -842,7 +854,7 @@ class EditPageWidget(QWidget):
         # draft is silently discarded and _text_editor never returns to
         # None - which would also leave EditPdfDialog._any_text_editor_open
         # stuck True, disabling every shortcut for the rest of the session.
-        self._commit_others()
+        ended_text_session = self._commit_others() or ended_text_session
         self.commit_open_editors()
         pos = e.position().toPoint()
         elements = self._elements()
@@ -921,7 +933,8 @@ class EditPageWidget(QWidget):
             self._marquee = {"start": point, "current": point}
             self.update()
         elif self.create_mode == "new_text":
-            self._open_text_editor_for_new(point)
+            if not ended_text_session:
+                self._open_text_editor_for_new(point)
         elif self.create_mode == "image" and self.on_image_click is not None:
             self.on_image_click(point)
         elif self.create_mode in ("shape", "stroke", "highlight") and self._create_drag is None:
@@ -1254,9 +1267,12 @@ class EditPageWidget(QWidget):
             preview = {"color": self.color, **insets}
             self._paint_highlight(painter, preview)
 
-    def _commit_others(self) -> None:
-        if self.commit_other_editors is not None:
-            self.commit_other_editors()
+    def _commit_others(self) -> bool:
+        """Commits the other pages' editors; True if one of them was an open
+        Add Text session."""
+        if self.commit_other_editors is None:
+            return False
+        return bool(self.commit_other_editors())
 
     def _open_text_editor_for_new(self, point: tuple[float, float]) -> None:
         """Places a new text box at `point` in the model straight away (no undo
@@ -1305,6 +1321,11 @@ class EditPageWidget(QWidget):
         editor.show()
         editor.setFocus()
         self.editor_state_changed.emit()
+
+    def focus_text_editor(self) -> None:
+        """Gives the open Add Text editor the keyboard back (after a panel change)."""
+        if self._text_editor is not None:
+            self._text_editor.setFocus()
 
     def _text_editor_changed(self, editor: QTextEdit) -> None:
         if editor is not self._text_editor:
