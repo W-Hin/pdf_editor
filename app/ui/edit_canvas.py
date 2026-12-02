@@ -3,8 +3,8 @@ import uuid
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygon,
-    QTextCharFormat, QTextCursor, QTextDocument, QTextFormat,
+    QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygon,
+    QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat, QTextOption,
 )
 from PySide6.QtWidgets import QTextEdit, QWidget
 
@@ -12,7 +12,9 @@ from app.core.edit_geometry import (
     clamp_move, element_bounds, polyline_near_point, rect_from_points, rects_intersect, union_bounds,
 )
 from app.core.pdf_ops import text_edit_final_sizes
-from app.core.text_layout import derived_height_fraction
+from app.core.text_layout import (
+    LINE_HEIGHT_FACTOR, PADDING_PT, char_widths, derived_height_fraction, font_code, layout_text,
+)
 from app.ui.widgets import box_to_insets, insets_to_box
 
 _PASTE_OFFSET = 0.03
@@ -41,6 +43,17 @@ NEW_TEXT_DEFAULTS = {
 }
 NEW_TEXT_DEFAULT_WIDTH = 0.25
 LINE_SPACINGS = (1.0, 1.15, 1.5, 2.0)
+# Metric-compatible stand-ins for the base-14 fonts the export embeds.
+_QT_FAMILIES = {"helvetica": "Arial", "times": "Times New Roman", "courier": "Courier New"}
+_OFF_PAGE_COLOR = QColor(220, 40, 40)
+
+
+def _min_box_width_pt(el: dict) -> float:
+    """The narrowest an added-text box may be resized to: its widest single
+    character plus padding (the web app's minBoxWidthPt)."""
+    widths = char_widths(font_code(el["family"], el["bold"], el["italic"]))
+    chars = [ch for ch in el.get("text", "") if ch != "\n"] or ["W"]
+    return max(widths.get(ch, widths["?"]) for ch in chars) * el["size"] / 1000 + 2 * PADDING_PT
 
 
 def closest_base14_family(font_name) -> str:
@@ -688,6 +701,8 @@ class EditPageWidget(QWidget):
         self._text_editor: QTextEdit | None = None
         self._editing_element_id: str | None = None
         self._session_snapshot: list[dict] | None = None  # the elements when the text session began
+        self._formatting_editor = False  # refresh_text_editor is reformatting the editor
+        self._editor_style: str | None = None
         # The style the next placed text box gets (the dialog shares its own
         # session defaults here, set from the properties panel).
         self.new_text_defaults: dict = dict(NEW_TEXT_DEFAULTS)
@@ -701,6 +716,7 @@ class EditPageWidget(QWidget):
         info = self.model.page_info.get(self.page_number)
         if info and info["width_pt"]:
             self.px_per_pt = size.width() / info["width_pt"]
+        self.refresh_text_editor()  # an open Add Text editor follows the zoom
         self.update()
 
     def attach_pixmap(self, pixmap) -> None:
@@ -778,7 +794,8 @@ class EditPageWidget(QWidget):
         return QRect(rect.right() - size, rect.top(), size, size)
 
     def _resize_handles(self, el: dict) -> dict:
-        """One bottom-right handle for new_text (free resize), for shape
+        """One width-only handle, mid right edge, for new_text (its height
+        always follows the layout). One bottom-right handle for shape
         (drags x1,y1 directly - see mouseMoveEvent) and for highlight
         (drags the right/bottom insets only, keeping left/top pinned).
         None at all for stroke, whose freehand points have no meaningful
@@ -791,7 +808,13 @@ class EditPageWidget(QWidget):
         keep_proportion=False trusts whatever box the editor produced)."""
         rect = self._element_rect_px(el)
         size = self._corner_size(rect)
-        if el["type"] in ("new_text", "shape", "highlight"):
+        if el["type"] == "new_text":
+            # Centred on the right edge, but never up into the delete marker
+            # (top-right corner) on a short box: _corner_size keeps two
+            # handle heights inside the box, so it still fits below it.
+            top = max(rect.top() + rect.height() // 2 - size // 2, rect.top() + size)
+            return {"width": QRect(rect.right() - size, top, size, size)}
+        if el["type"] in ("shape", "highlight"):
             return {"corner": QRect(rect.right() - size, rect.bottom() - size, size, size)}
         if el["type"] == "image":
             mid_x = rect.left() + rect.width() // 2
@@ -804,7 +827,7 @@ class EditPageWidget(QWidget):
         return {}
 
     def _qfont_for(self, el: dict) -> QFont:
-        font = QFont(el["family"])
+        font = QFont(_QT_FAMILIES.get(el["family"], "Arial"))
         # el["size"] is in PDF points; the thumbnail is px_per_pt pixels per
         # point (1.0 when the page size is unknown), so size in pixels - not
         # in screen points, which would depend on the display's DPI.
@@ -812,7 +835,24 @@ class EditPageWidget(QWidget):
         font.setBold(el["bold"])
         font.setItalic(el["italic"])
         font.setUnderline(el["underline"])
+        font.setKerning(False)  # the layout rule sums plain character widths
         return font
+
+    def _new_text_layout(self, el: dict) -> dict:
+        """The export's layout of an added-text box (points, box-relative)."""
+        size = self.model.page_size_pt(el["page"])
+        page_w_pt = size[0] if size is not None else self.width() / self.px_per_pt
+        return layout_text(
+            el["text"], el["family"], el["bold"], el["italic"], el["size"],
+            el.get("line_spacing", 1.0), el["width"] * page_w_pt, el.get("align", "left"),
+        )
+
+    def new_text_line_origins_px(self, el: dict, layout: dict | None = None) -> list[QPointF]:
+        """Where each laid-out line's baseline starts, in widget pixels."""
+        layout = layout or self._new_text_layout(el)
+        left, top = el["x"] * self.width(), el["y"] * self.height()
+        s = self.px_per_pt
+        return [QPointF(left + line["x"] * s, top + line["baseline"] * s) for line in layout["lines"]]
 
     def _run_bbox_rect_px(self, run: dict) -> QRect:
         b = run["bbox"]
@@ -1140,10 +1180,15 @@ class EditPageWidget(QWidget):
                 width = max(_MIN_TEXT_WIDTH_FRACTION, min(sp["width"] + dx, width_cap))
                 height = width * aspect
                 self._apply_drag(width=width, height=height)
-            else:
-                width = max(_MIN_TEXT_WIDTH_FRACTION, min(sp["width"] + dx, 1 - sp["x"]))
-                height = max(_MIN_TEXT_HEIGHT_FRACTION, min(sp["height"] + dy, 1 - sp["y"]))
-                self._apply_drag(width=width, height=height)
+        elif self._drag["mode"] == "resize-width" and sp["type"] == "new_text":
+            # Width only; the height follows from the layout, as in the export.
+            page_size = self.model.page_size_pt(sp["page"])
+            min_width = _min_box_width_pt(sp) / page_size[0] if page_size else _MIN_TEXT_WIDTH_FRACTION
+            width = min(max(min_width, sp["width"] + dx), 1 - sp["x"])
+            changes = {"width": width}
+            if page_size:
+                changes["height"] = derived_height_fraction({**sp, "width": width}, *page_size)
+            self._apply_drag(**changes)
         elif self._drag["mode"] == "resize-width":
             width = max(_MIN_TEXT_WIDTH_FRACTION, min(sp["width"] + dx, 1 - sp["x"]))
             self._apply_drag(width=width)
@@ -1311,8 +1356,18 @@ class EditPageWidget(QWidget):
     def _show_text_editor(self, element_id: str, snapshot: list[dict]) -> None:
         el = next(e for e in self.model.elements if e["id"] == element_id)
         editor = QTextEdit(self)
+        # Laid out like the export: no frame or scroll bars, wrapped at the
+        # box's width (breaking an over-long word), padding as the document
+        # margin and a fixed line height (refresh_text_editor).
+        editor.setFrameShape(QTextEdit.NoFrame)
+        editor.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        editor.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        editor.setLineWrapMode(QTextEdit.WidgetWidth)
+        editor.setWordWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        editor.setAcceptRichText(False)
         editor.setPlainText(el["text"])
         self._text_editor = editor
+        self._editor_style = None
         self._editing_element_id = element_id
         self._session_snapshot = snapshot
         # Connected after the text is set, so opening a box is not an edit.
@@ -1342,16 +1397,62 @@ class EditPageWidget(QWidget):
         """Keeps the open editor's font and box in step with its element after
         typing or a restyle."""
         el = self.editing_text_element()
-        if el is None:
+        if el is None or self._formatting_editor:
             return
         editor = self._text_editor
-        editor.setFont(self._qfont_for(el))
-        rect = self._element_rect_px(el)
+        s = self.px_per_pt
+        font = self._qfont_for(el)
+        # Reformatting the document fires textChanged, which lands back here.
+        self._formatting_editor = True
+        try:
+            # Transparent: the box's background and border are painted under
+            # it by _paint_new_text, from the layout. The font is in the style
+            # sheet too, or the app theme's font rule would win over setFont.
+            style = (
+                f"QTextEdit {{ background: transparent; color: {el['color']}; border: none; padding: 0px;"
+                f" font-family: \"{font.family()}\"; font-size: {font.pixelSize()}px;"
+                f" font-weight: {'bold' if el['bold'] else 'normal'};"
+                f" font-style: {'italic' if el['italic'] else 'normal'};"
+                f" text-decoration: {'underline' if el['underline'] else 'none'}; }}"
+            )
+            if style != self._editor_style:
+                editor.setStyleSheet(style)
+                self._editor_style = style
+            editor.setFont(font)
+            doc = editor.document()
+            padding = PADDING_PT * s
+            doc.setDocumentMargin(padding)
+            line_height = el["size"] * LINE_HEIGHT_FACTOR * el.get("line_spacing", 1.0) * s
+            # Qt puts a fixed-height line's baseline 4/5 of the line height
+            # (less the font's leading) below the line's top; the export puts
+            # the first one a font size below the padding. The top margin
+            # makes up the difference, and where it would be negative (wide
+            # line spacing) the editor is raised by that much instead, so
+            # every baseline lands where the export draws it.
+            first_baseline = line_height * 4 / 5 - max(0.0, QFontMetricsF(font).leading())
+            top_offset = padding + el["size"] * s - first_baseline
+            raise_px = int(math.ceil(max(0.0, -top_offset)))
+            root = doc.rootFrame()
+            frame_format = root.frameFormat()
+            frame_format.setTopMargin(top_offset + raise_px)
+            root.setFrameFormat(frame_format)
+            block_format = QTextBlockFormat()
+            block_format.setLineHeight(line_height, QTextBlockFormat.FixedHeight.value)
+            block_format.setAlignment(
+                {"left": Qt.AlignLeft, "center": Qt.AlignHCenter, "right": Qt.AlignRight}[el.get("align", "left")]
+            )
+            cursor = QTextCursor(doc)
+            cursor.select(QTextCursor.Document)
+            cursor.mergeBlockFormat(block_format)
+        finally:
+            self._formatting_editor = False
+        # The box's own width (where the layout wraps) and derived height.
+        rect = self._element_rect_px(el).adjusted(0, -raise_px, 0, 0)
+        doc.setTextWidth(rect.width())  # measured now, even before the editor is first shown
+        # Never shorter than the text it holds, or the editor would scroll
+        # (its last line takes a full line height, the layout's does not).
+        rect.setHeight(max(rect.height(), int(math.ceil(doc.size().height()))))
         editor.setGeometry(rect)
-        # Never shorter than the text it holds, or the editor would scroll.
-        needed = int(math.ceil(editor.document().size().height())) + 2 * editor.frameWidth()
-        if needed > rect.height():
-            editor.resize(rect.width(), needed)
 
     def _commit_text_editor(self) -> None:
         """Ends the Add Text session: the box keeps what was typed (one undo
@@ -1566,13 +1667,51 @@ class EditPageWidget(QWidget):
         self._paint_create_preview(painter)
 
     def _paint_new_text(self, painter: QPainter, el: dict) -> None:
-        if self._editing_element_id == el["id"] and self._text_editor is not None:
-            return  # the live QTextEdit overlay is showing instead
-        rect = self._element_rect_px(el)
-        painter.setFont(self._qfont_for(el))
-        painter.setPen(QColor(el["color"]))
-        align_flag = {"left": Qt.AlignLeft, "center": Qt.AlignHCenter, "right": Qt.AlignRight}[el["align"]]
-        painter.drawText(rect, align_flag | Qt.AlignTop | Qt.TextWordWrap, el["text"])
+        """Draws an added-text box from the export's own layout: background,
+        border, each line at its baseline and its underline, scaled to the
+        page's pixels. A box running off the bottom of the page is outlined
+        in red (the export refuses it)."""
+        s = self.px_per_pt
+        layout = self._new_text_layout(el)
+        box = QRectF(el["x"] * self.width(), el["y"] * self.height(), el["width"] * self.width(), layout["height"] * s)
+        painter.save()
+        if el.get("background_color"):
+            painter.fillRect(box, QColor(el["background_color"]))
+        if el.get("border_color"):
+            painter.setPen(QPen(QColor(el["border_color"]), el.get("border_width", 1.0) * s))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(box)
+        # While the box is being typed in, the editor overlay shows the text.
+        if not (self._editing_element_id == el["id"] and self._text_editor is not None):
+            font = self._qfont_for(el)
+            font.setUnderline(False)  # drawn below from the layout instead
+            # The font's pixel size is a whole number; scale each line by the
+            # rest so the glyphs are the exact size the export uses.
+            glyph_scale = el["size"] * s / font.pixelSize()
+            color = QColor(el["color"])
+            painter.setFont(font)
+            underline = layout["underline"]
+            for line, origin in zip(layout["lines"], self.new_text_line_origins_px(el, layout)):
+                if not line["text"]:
+                    continue
+                painter.save()
+                painter.translate(origin)
+                painter.scale(glyph_scale, glyph_scale)
+                painter.setPen(color)
+                painter.drawText(QPointF(0, 0), line["text"])
+                painter.restore()
+                if el["underline"]:
+                    y = origin.y() + underline["offset"] * s
+                    painter.setPen(QPen(color, underline["thickness"] * s))
+                    painter.drawLine(QPointF(origin.x(), y), QPointF(origin.x() + line["width"] * s, y))
+        if el["y"] + el["height"] > 1 + 1e-9:
+            # Just outside the box, clipped to the page so its bottom edge
+            # shows where the page cuts the text off.
+            outline = box.adjusted(-2, -2, 2, 2).intersected(QRectF(self.rect())).adjusted(1, 1, -1, -1)
+            painter.setPen(QPen(_OFF_PAGE_COLOR, 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(outline)
+        painter.restore()
 
     def _text_edit_preview_segments(self, el: dict, run: dict) -> list[dict]:
         """The segments as the EXPORT will draw them: over-wide replacement

@@ -1444,25 +1444,32 @@ def test_edit_page_widget_moving_a_new_text_element():
     assert model.selected_id == el_id
 
 
-def test_edit_page_widget_resizing_a_new_text_element():
+def test_resizing_new_text_changes_width_and_derives_height():
+    # Added text is resized by width only (a handle in the middle of the right
+    # edge); the height always follows the layout, as in the export.
+    from app.core.text_layout import derived_height_fraction
     model = EditElementsModel()
-    el_id = model.add({
-        "page": 1, "type": "new_text", "x": 0.3, "y": 0.3, "width": 0.2, "height": 0.1,
-        "text": "Hi", "family": "helvetica", "bold": False, "italic": False,
-        "underline": False, "size": 14, "color": "#000000", "align": "left",
-    })
+    model.set_page_text_info(1, [], 0, 400, 600)  # added text is laid out in page points
+    el = _new_text_element(page=1, x=0.3, y=0.3, width=0.3, text="The quick brown fox jumps over the lazy dog")
+    el["height"] = derived_height_fraction(el, 400, 600)
+    model.add(el)
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
-    w, h = widget.width(), widget.height()
-    el = model.elements[0]
-    rect = widget._element_rect_px(el)
-    handle_center = widget._resize_handles(el)["corner"].center()
-    QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, handle_center)
-    QTest.mouseMove(widget, QPoint(handle_center.x() + 40, handle_center.y() + 40))
-    QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, QPoint(handle_center.x() + 40, handle_center.y() + 40))
+    w = widget.width()
+    handles = widget._resize_handles(model.elements[0])
+    assert set(handles) == {"width"}
+    rect = widget._element_rect_px(model.elements[0])
+    start = handles["width"].center()
+    assert abs(start.y() - rect.center().y()) <= 2 and abs(start.x() - rect.right()) <= handles["width"].width()
+    end = QPoint(start.x() - 40, start.y() + 30)  # the vertical part is ignored
+    QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(widget, end)
+    QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, end)
     resized = model.elements[0]
-    assert resized["width"] == pytest.approx(0.2 + 40 / w)
-    assert resized["height"] == pytest.approx(0.1 + 40 / h)
+    assert resized["width"] == pytest.approx(0.3 - 40 / w)
+    assert resized["x"] == 0.3 and resized["y"] == 0.3
+    assert resized["height"] == pytest.approx(derived_height_fraction(resized, 400, 600))
+    assert resized["height"] > el["height"]  # narrower: the text wraps onto more lines
 
 
 def test_edit_page_widget_marker_click_deletes_a_new_text_element():
@@ -1820,7 +1827,7 @@ def test_edit_page_widget_undo_after_a_resize_restores_the_pre_resize_size():
     el_id = model.add(_new_text_element(page=1, x=0.3, y=0.3, width=0.2, height=0.1))
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
-    handle_center = widget._resize_handles(model.elements[0])["corner"].center()
+    handle_center = widget._resize_handles(model.elements[0])["width"].center()
     moved_to = QPoint(handle_center.x() + 40, handle_center.y() + 40)
     QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, handle_center)
     QTest.mouseMove(widget, moved_to)
@@ -1894,7 +1901,7 @@ def test_edit_page_widget_marker_and_handle_do_not_overlap_at_minimum_size():
     assert rect.height() < 28  # confirms this really is the extreme case
 
     marker = widget._marker_rect(el)
-    handle = widget._resize_handles(el)["corner"]
+    handle = widget._resize_handles(el)["width"]
     assert not marker.intersects(handle)
     assert not marker.contains(handle.center())
 
@@ -4154,6 +4161,121 @@ def test_new_text_font_pixel_size_follows_the_page_scale():
     assert widget._qfont_for(el).pixelSize() >= 1   # never zero
 
 
+def test_qfont_for_maps_families_without_kerning():
+    # The metric-compatible stand-ins for the base-14 fonts the export embeds,
+    # with kerning off (the layout rule sums plain character widths).
+    widget = EditPageWidget(EditElementsModel(), page_number=1)
+    for family, expected in (("helvetica", "Arial"), ("times", "Times New Roman"), ("courier", "Courier New")):
+        el = {"family": family, "bold": False, "italic": False, "underline": False, "size": 12}
+        font = widget._qfont_for(el)
+        assert font.family() == expected
+        assert font.kerning() is False
+
+
+def _laid_out_new_text(page_w, page_h, **overrides):
+    from app.core.text_layout import derived_height_fraction
+    el = {**_new_text_element(page=1, x=0.2, y=0.3, width=0.25), "line_spacing": 1.0, **overrides}
+    el["height"] = derived_height_fraction(el, page_w, page_h)
+    return el
+
+
+def test_new_text_preview_lines_match_layout():
+    # The preview draws exactly the lines the export draws: the same wrap
+    # points, x offsets and baselines, scaled to the page's pixels.
+    from app.core.text_layout import layout_text
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 800, 1200)
+    widget = EditPageWidget(model, page_number=1)
+    widget.set_page_pixmap(QPixmap(400, 600))
+    assert widget.px_per_pt == pytest.approx(0.5)
+    el = _laid_out_new_text(800, 1200, text="Several words that will wrap\nonto a few lines here",
+                            size=18, align="center", line_spacing=1.5, bold=True)
+    model.add(el)
+    layout = layout_text(el["text"], "helvetica", True, False, 18, 1.5, 0.25 * 800, "center")
+    origins = widget.new_text_line_origins_px(el)
+    assert len(layout["lines"]) >= 3  # two paragraphs, the first one wrapped
+    assert len(origins) == len(layout["lines"])
+    for origin, line in zip(origins, layout["lines"]):
+        assert origin.x() == pytest.approx(0.2 * 400 + line["x"] * 0.5)
+        assert origin.y() == pytest.approx(0.3 * 600 + line["baseline"] * 0.5)
+
+
+def _render_widget(widget) -> QImage:
+    img = QImage(widget.size(), QImage.Format_ARGB32)
+    img.fill(QColor("white"))
+    widget.render(img)
+    return img
+
+
+def _is_red(color) -> bool:
+    return color.red() > 150 and color.green() < 100 and color.blue() < 100
+
+
+def test_off_page_box_paints_red_outline():
+    # A box whose derived height runs past the bottom of the page is flagged
+    # with a red outline (the export refuses it), selected or not; the visible
+    # part's bottom edge sits on the page's bottom edge.
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    widget = EditPageWidget(model, page_number=1)
+    pixmap = QPixmap(400, 600)
+    pixmap.fill(QColor("white"))
+    widget.set_page_pixmap(pixmap)
+    el = _laid_out_new_text(400, 600, text="a\nb\nc", x=0.3, y=0.97, width=0.3)
+    assert el["y"] + el["height"] > 1
+    model.add(el)
+    model.select(None)
+    centre_x = int((0.3 + 0.15) * 400)
+    assert _is_red(_render_widget(widget).pixelColor(centre_x, 599))
+
+    model.update(model.elements[0]["id"], y=0.5)  # back on the page: no red
+    img = _render_widget(widget)
+    bottom = int((0.5 + model.elements[0]["height"]) * 600)
+    assert not any(_is_red(img.pixelColor(centre_x, y)) for y in range(bottom - 3, bottom + 4))
+
+
+def test_new_text_editor_matches_the_layout_metrics():
+    # The Add Text editor wraps and spaces lines like the layout: padding as
+    # the document margin, no frame, a fixed line height on every block.
+    from app.core.text_layout import PADDING_PT
+    from PySide6.QtGui import QTextBlockFormat
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 800, 1200)
+    widget = EditPageWidget(model, page_number=1)
+    widget.set_page_pixmap(QPixmap(400, 600))
+    widget.new_text_defaults = {"size": 20, "line_spacing": 1.5}
+    widget.create_mode = "new_text"
+    QTest.mouseClick(widget, Qt.LeftButton, Qt.NoModifier, QPoint(200, 300))
+    editor = widget._text_editor
+    QTest.keyClicks(editor, "first")
+    QTest.keyClick(editor, Qt.Key_Return)
+    QTest.keyClicks(editor, "second")
+    assert editor.frameShape() == QTextEdit.NoFrame
+    assert editor.document().documentMargin() == pytest.approx(PADDING_PT * 0.5)
+    block = editor.document().begin()
+    count = 0
+    while block.isValid():
+        fmt = block.blockFormat()
+        assert fmt.lineHeightType() == QTextBlockFormat.FixedHeight.value
+        assert fmt.lineHeight() == pytest.approx(20 * 1.2 * 1.5 * 0.5)
+        block = block.next()
+        count += 1
+    assert count == 2
+    # The editor sits on the box (wrapping at its width) and covers its derived
+    # height; with wide line spacing it is raised a little so its first
+    # baseline still lands on the layout's.
+    el = widget.editing_text_element()
+    rect = widget._element_rect_px(el)
+    geometry = editor.geometry()
+    assert geometry.left() == rect.left() and geometry.width() == rect.width()
+    assert rect.top() - 20 * 0.5 <= geometry.top() <= rect.top()
+    assert geometry.bottom() >= rect.bottom()
+    lay = editor.document().begin().layout()
+    first_baseline = geometry.top() + lay.position().y() + lay.lineAt(0).y() + lay.lineAt(0).ascent()
+    assert first_baseline == pytest.approx(el["y"] * 600 + (PADDING_PT + 20) * 0.5, abs=1.0)
+    widget.commit_open_editors()
+
+
 def test_new_text_editor_and_painted_text_use_the_same_scaled_font():
     model = EditElementsModel()
     model.set_page_text_info(1, [], 0, 800, 1200)  # added text is laid out in page points
@@ -4175,6 +4297,12 @@ def _geometry(el):
     return {k: el[k] for k in keys if k in el}
 
 
+def _main_handle(widget, el):
+    """The handle each type resizes by: added text's width handle, else the corner."""
+    handles = widget._resize_handles(el)
+    return handles["width"] if el["type"] == "new_text" else handles["corner"]
+
+
 def _drag_from(widget, start, d=60):
     QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, start)
     QTest.mouseMove(widget, start + QPoint(d // 2, d // 2))
@@ -4190,7 +4318,7 @@ def test_an_unselected_elements_invisible_resize_handle_does_not_resize_it(kind,
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     before = _geometry(model.elements[0])
-    _drag_from(widget, widget._resize_handles(model.elements[0])["corner"].center())
+    _drag_from(widget, _main_handle(widget, model.elements[0]).center())
     after = _geometry(model.elements[0])
     # the press fell through to the body and armed a MOVE: extents are unchanged
     if kind == "shape":
@@ -4212,7 +4340,7 @@ def test_a_selected_elements_resize_handle_still_resizes_it(kind, element):
     widget = EditPageWidget(model, page_number=1)
     widget.set_page_pixmap(QPixmap(400, 600))
     before = _geometry(model.elements[0])
-    _drag_from(widget, widget._resize_handles(model.elements[0])["corner"].center())
+    _drag_from(widget, _main_handle(widget, model.elements[0]).center())
     after = _geometry(model.elements[0])
     assert after != before
     if kind == "shape":
