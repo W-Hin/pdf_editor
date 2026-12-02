@@ -14,7 +14,7 @@ from app.ui.dialogs.base import ToolDialog
 from app.ui.edit_canvas import NEW_TEXT_DEFAULTS, EditElementsModel, EditPageWidget
 from app.ui.edit_properties_panel import TextPropertiesPanel, text_box_warning
 from app.ui.page_zoom import PageZoomMixin, PagePixmapMixin
-from app.ui.previews import page_number_overlay, watermark_overlay
+from app.ui.previews import DEFAULT_WATERMARK_COLOR, page_number_overlay, watermark_overlay
 from app.ui.theme import ACCENT, MUTED_FOREGROUND, icon_pixmap
 from app.ui.widgets import RectangleOverlayWidget, box_to_insets, insets_to_box, SignaturePadWidget, ImagePlacementWidget, FormFieldsWidget, DiffPreviewWidget
 
@@ -70,6 +70,14 @@ class WatermarkDialog(ToolDialog):
         layout.addWidget(QLabel("Watermark text:"))
         self.text_input = QLineEdit()
         layout.addWidget(self.text_input)
+        layout.addWidget(QLabel("Text colour:"))
+        self._color = DEFAULT_WATERMARK_COLOR
+        self.color_button = QPushButton()
+        self.color_button.setToolTip("Choose the watermark's text colour")
+        self.color_button.setFixedSize(48, 28)
+        self.color_button.clicked.connect(self._pick_color)
+        self._show_color()
+        layout.addWidget(self.color_button)
         # Same controls and ranges as the web app: opacity 10-100 %, size 10-120 pt, any rotation.
         self.opacity_slider = self._slider_row(layout, "Opacity (%)", 10, 100, 30)
         self.font_size_slider = self._slider_row(layout, "Font size (pt)", 10, 120, 40)
@@ -77,11 +85,24 @@ class WatermarkDialog(ToolDialog):
         # Live preview: the text appears on every page as you type, at the chosen size and angle.
         self.page_grid.set_overlay(watermark_overlay(
             self.page_grid, self.text_input.text, lambda: self.opacity_slider.value() / 100,
-            self.font_size_slider.value, self.rotation_slider.value,
+            self.font_size_slider.value, self.rotation_slider.value, lambda: self._color,
         ))
         self.text_input.textChanged.connect(lambda _t: self.page_grid.refresh())
         for slider in (self.opacity_slider, self.font_size_slider, self.rotation_slider):
             slider.valueChanged.connect(lambda _v: self.page_grid.refresh())
+
+    def _pick_color(self) -> None:
+        chosen = QColorDialog.getColor(QColor(self._color), self, "Watermark colour")
+        if not chosen.isValid():  # cancelled: keep the colour already chosen
+            return
+        self._color = chosen.name()
+        self._show_color()
+        self.page_grid.refresh()
+
+    def _show_color(self) -> None:
+        self.color_button.setStyleSheet(
+            f"QPushButton {{ background: {self._color}; border: 1px solid #94a3b8; border-radius: 4px; }}"
+        )
 
     def gather_params(self) -> dict:
         return {
@@ -89,6 +110,7 @@ class WatermarkDialog(ToolDialog):
             "opacity": self.opacity_slider.value() / 100,
             "font_size": self.font_size_slider.value(),
             "rotate": self.rotation_slider.value(),
+            "color": self._color,
         }
 
     def run_operation(self, input_paths: list[str], params: dict) -> list[str]:
@@ -96,7 +118,7 @@ class WatermarkDialog(ToolDialog):
         out_path = str(Path(input_path).with_name(Path(input_path).stem + "_watermarked.pdf"))
         add_watermark(
             input_path, out_path, params["text"], opacity=params["opacity"],
-            font_size=params["font_size"], rotate=params["rotate"],
+            font_size=params["font_size"], rotate=params["rotate"], color=params["color"],
         )
         return [out_path]
 

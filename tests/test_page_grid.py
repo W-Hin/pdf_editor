@@ -816,11 +816,11 @@ def test_watermark_has_the_webs_controls_with_the_webs_ranges_and_defaults(tmp_p
     assert (dlg.font_size_slider.minimum(), dlg.font_size_slider.maximum(), dlg.font_size_slider.value()) == (10, 120, 40)
     assert (dlg.rotation_slider.minimum(), dlg.rotation_slider.maximum(), dlg.rotation_slider.value()) == (0, 360, 0)
     dlg.text_input.setText("DRAFT")
-    assert dlg.gather_params() == {"text": "DRAFT", "opacity": 0.3, "font_size": 40, "rotate": 0}
+    assert dlg.gather_params() == {"text": "DRAFT", "opacity": 0.3, "font_size": 40, "rotate": 0, "color": "#808080"}
     dlg.font_size_slider.setValue(90)
     dlg.rotation_slider.setValue(135)
     dlg.opacity_slider.setValue(55)
-    assert dlg.gather_params() == {"text": "DRAFT", "opacity": 0.55, "font_size": 90, "rotate": 135}
+    assert dlg.gather_params() == {"text": "DRAFT", "opacity": 0.55, "font_size": 90, "rotate": 135, "color": "#808080"}
 
 
 def test_watermark_sliders_show_their_current_value():
@@ -896,6 +896,49 @@ def test_a_45_degree_watermark_runs_and_previews(tmp_path):
     assert _watermark_box(dlg, cell) is not None
     out = dlg.run_operation([path], dlg.gather_params())[0]
     assert os.path.exists(out)
+
+
+def test_the_watermark_colour_button_sets_the_preview_and_export_colour(tmp_path, monkeypatch):
+    from PySide6.QtGui import QColor
+
+    from app.ui.dialogs import edit_dialogs
+    from app.ui.dialogs.edit_dialogs import WatermarkDialog
+
+    dlg, path = _dialog(WatermarkDialog, tmp_path, pages=1)
+    dlg.text_input.setText("CONFIDENTIAL")
+    dlg.opacity_slider.setValue(100)
+    cell = dlg.page_grid.cells()[0]
+
+    def reddish_pixels():
+        _pump(0.05)
+        image = cell.grab().toImage()
+        rect = cell._page_rect()
+        return sum(
+            1
+            for x in range(int(rect.left()), int(rect.right()))
+            for y in range(int(rect.top() + rect.height() * 0.4), int(rect.top() + rect.height() * 0.6))
+            if (c := image.pixelColor(x, y)).red() - c.green() > 60
+        )
+
+    assert reddish_pixels() == 0  # the default grey has no red cast
+    monkeypatch.setattr(edit_dialogs.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#e03131")))
+    dlg.color_button.click()
+    assert dlg.gather_params()["color"] == "#e03131"
+    assert reddish_pixels() > 0  # the preview is drawn in the chosen colour
+
+    # Cancelling the picker keeps the colour already chosen.
+    monkeypatch.setattr(edit_dialogs.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor()))
+    dlg.color_button.click()
+    assert dlg.gather_params()["color"] == "#e03131"
+
+    out = dlg.run_operation([path], dlg.gather_params())[0]
+    with fitz.open(out) as doc:
+        colours = [
+            span["color"]
+            for block in doc[0].get_text("dict")["blocks"] if block["type"] == 0
+            for line in block["lines"] for span in line["spans"] if span["text"] == "CONFIDENTIAL"
+        ]
+    assert colours == [0xE03131]
 
 
 def test_an_empty_watermark_text_is_still_refused(tmp_path):

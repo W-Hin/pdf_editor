@@ -6,12 +6,14 @@ from PySide6.QtGui import QColor, QFont
 from app.core.pdf_ops import _PAGE_NUMBER_BAND_HEIGHT, _PAGE_NUMBER_MARGIN, _format_page_number
 
 DEFAULT_WATERMARK_FONT_SIZE_PT = 40  # add_watermark's own default
+DEFAULT_WATERMARK_COLOR = "#808080"  # add_watermark's own default grey
 PAGE_NUMBER_FONT_SIZE_PT = 10  # what add_page_numbers draws at
 
 
-def watermark_overlay(grid, text, opacity, font_size=None, rotation=None):
-    """`text()`, `opacity()` (0-1), `font_size()` (points) and `rotation()` (degrees,
-    counter-clockwise like the exported watermark) are read fresh on every paint."""
+def watermark_overlay(grid, text, opacity, font_size=None, rotation=None, color=None):
+    """`text()`, `opacity()` (0-1), `font_size()` (points), `rotation()` (degrees,
+    counter-clockwise like the exported watermark) and `color()` ("#rrggbb") are read
+    fresh on every paint."""
 
     def paint(painter, rect, page, total):
         value = text().strip()
@@ -23,7 +25,7 @@ def watermark_overlay(grid, text, opacity, font_size=None, rotation=None):
         font = QFont("Helvetica")
         font.setPixelSize(max(4, round(size_pt * scale)))
         painter.setFont(font)
-        colour = QColor(128, 128, 128)
+        colour = QColor(color() if color is not None else DEFAULT_WATERMARK_COLOR)
         colour.setAlphaF(opacity())
         painter.setPen(colour)
         painter.translate(rect.center())
