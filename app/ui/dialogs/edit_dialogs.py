@@ -1073,7 +1073,7 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
 
         for keys, action in (
             ("Ctrl+Z", "undo"), ("Ctrl+Y", "redo"),
-            ("Ctrl+C", "copy"), ("Ctrl+X", "cut"), ("Ctrl+V", "paste"),
+            ("Ctrl+C", "copy"), ("Ctrl+X", "cut"), ("Ctrl+V", "paste"), ("Ctrl+D", "duplicate"),
             ("Ctrl+=", "zoom_in"), ("Ctrl++", "zoom_in"), ("Ctrl+-", "zoom_out"), ("Ctrl+0", "zoom_reset"),
         ):
             shortcut = QShortcut(QKeySequence(keys), self)
@@ -1369,6 +1369,8 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
             self._toolbar_action("delete")
         elif action in ("front", "back"):
             self._reorder_from_toolbar(action)
+        elif action == "duplicate":
+            self._toolbar_action("duplicate")
 
     def _revert_open_run(self) -> None:
         widget = self._open_run_widget()
@@ -1399,6 +1401,10 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
             panel.show_state("defaults", self._text_defaults, None)
         else:
             panel.show_state("hint", None, None)
+        # Like the web app: any selected element but a text_edit (tied to its run).
+        target = editing.editing_text_element() if editing is not None else next(
+            (e for e in self.model.elements if e["id"] == self.model.selected_id), None)
+        panel.duplicate_btn.setEnabled(target is not None and target["type"] != "text_edit")
 
     def _prompt_for_image(self, widget, point: tuple[float, float]) -> None:
         # Takes the page WIDGET, not a page number: self._page_widgets is
@@ -1447,6 +1453,11 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
             self.model.cut()
         elif action == "paste":
             self.model.paste()
+        elif action == "duplicate":
+            if self.model.selected_ids:
+                self.model.duplicate(self.model.selected_ids, group=True)
+            elif self.model.selected_id is not None:
+                self.model.duplicate([self.model.selected_id])
         elif action == "delete":
             if self.model.selected_ids:
                 self.model.delete_selected_group()

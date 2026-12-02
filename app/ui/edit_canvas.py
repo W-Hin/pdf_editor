@@ -3,13 +3,14 @@ import uuid
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygon,
+    QColor, QFont, QFontMetricsF, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPolygon,
     QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat, QTextOption,
 )
 from PySide6.QtWidgets import QTextEdit, QWidget
 
 from app.core.edit_geometry import (
-    clamp_move, element_bounds, polyline_near_point, rect_from_points, rects_intersect, union_bounds,
+    clamp_move, element_bounds, guides_on_box, polyline_near_point, rect_from_points, rects_intersect,
+    shift_box, snap_candidates, snap_edge, snap_move, union_bounds,
 )
 from app.core.pdf_ops import text_edit_final_sizes
 from app.core.text_layout import (
@@ -32,6 +33,10 @@ _MARKER_OPACITY = 0.4
 _ERASER_RADIUS_PX = 8
 # A marquee smaller than this (page fraction, both axes) is a plain click.
 _MIN_MARQUEE_FRACTION = 0.005
+# How close (screen px) a dragged edge or centre line has to come to a snap line
+# to snap to it. Alt held while dragging turns snapping off.
+_SNAP_PX = 6
+_GUIDE_COLOR = QColor(37, 99, 235)
 
 # Added text (`new_text`): the style a freshly placed box starts with (the same
 # defaults as the web app and the export), and the line spacings the layout
@@ -133,6 +138,69 @@ def segments_from_document(doc: QTextDocument, default_style: dict) -> list[dict
     if not segments or all(s["text"] == "" for s in segments):
         return [{"text": "", **{k: default_style[k] for k in ("family", "bold", "italic", "size")}}]
     return segments
+
+
+def _editor_document_matches(doc: QTextDocument, padding: float, top_margin: float, line_height: float, alignment) -> bool:
+    if doc.documentMargin() != padding or doc.rootFrame().frameFormat().topMargin() != top_margin:
+        return False
+    block = doc.begin()
+    while block.isValid():
+        fmt = block.blockFormat()
+        if (fmt.lineHeightType() != QTextBlockFormat.FixedHeight.value or fmt.lineHeight() != line_height
+                or fmt.alignment() != alignment):
+            return False
+        block = block.next()
+    return True
+
+
+def _format_editor_document(doc: QTextDocument, padding: float, top_margin: float, line_height: float, alignment) -> None:
+    """Lays the Add Text editor's document out like the export (padding,
+    first-baseline top margin, fixed line height, alignment), keeping it off
+    the editor's undo stack as far as Qt allows: Ctrl+Z there must undo the
+    typing, not an invisible format change.
+
+    Unchanged, it is left alone (it is refreshed on every keystroke). With
+    nothing to undo yet it is applied with undo off (which empties Qt's
+    stacks, so only then). A restyle mid-session (size, spacing, alignment)
+    does leave a step; _AddTextEdit's Undo skips steps that change no text."""
+    if _editor_document_matches(doc, padding, top_margin, line_height, alignment):
+        return
+    fresh = not doc.isUndoAvailable()
+    if fresh:
+        doc.setUndoRedoEnabled(False)
+    cursor = QTextCursor(doc)
+    cursor.beginEditBlock()  # one step, not one per call below
+    try:
+        doc.setDocumentMargin(padding)
+        root = doc.rootFrame()
+        frame_format = root.frameFormat()
+        frame_format.setTopMargin(top_margin)
+        root.setFrameFormat(frame_format)
+        block_format = QTextBlockFormat()
+        block_format.setLineHeight(line_height, QTextBlockFormat.FixedHeight.value)
+        block_format.setAlignment(alignment)
+        cursor.select(QTextCursor.Document)
+        cursor.mergeBlockFormat(block_format)
+    finally:
+        cursor.endEditBlock()
+        if fresh:
+            doc.setUndoRedoEnabled(True)
+
+
+class _AddTextEdit(QTextEdit):
+    """The Add Text editor. Undo (Ctrl+Z) goes to `on_undo`, which skips the
+    layout-format steps a restyle leaves (see _format_editor_document)."""
+
+    def __init__(self, parent, on_undo):
+        super().__init__(parent)
+        self._on_undo = on_undo
+
+    def keyPressEvent(self, e) -> None:
+        if e.matches(QKeySequence.Undo):
+            self._on_undo()
+            e.accept()
+            return
+        super().keyPressEvent(e)
 
 
 class _RunTextEdit(QTextEdit):
@@ -541,6 +609,30 @@ class EditElementsModel:
             return None
         return self.add(self._shift_for_paste(self._clipboard))
 
+    def duplicate(self, ids: list[str], group: bool = False) -> list[str]:
+        """Duplicate (Ctrl+D, the panel's button), the web app's
+        duplicateSelection: a copy of each listed element, offset like a
+        paste, as ONE undo step, then selects the copies (as a group when
+        `group`). A text_edit is skipped (its run_index is meaningless
+        anywhere but its own run, so copy/paste leaves it out too). Returns
+        the new ids; nothing to copy pushes no undo step."""
+        sources = [el for i in ids for el in self.elements if el["id"] == i and el["type"] != "text_edit"]
+        if not sources:
+            return []
+        self.commit()
+        new_ids = []
+        for el in sources:
+            copy = self._shift_for_paste(el)
+            copy["id"] = str(uuid.uuid4())
+            self.elements.append(copy)
+            new_ids.append(copy["id"])
+        if group:
+            self.selected_ids, self.selected_id = list(new_ids), None
+        else:
+            self.selected_id, self.selected_ids = new_ids[0], []
+        self._notify()
+        return new_ids
+
     def reorder(self, element_id: str, direction: str) -> None:
         """direction in {"front","back","forward","backward"}. "forward"/
         "backward" swap with the nearest SAME-PAGE neighbor in that array
@@ -698,6 +790,9 @@ class EditPageWidget(QWidget):
         self._editing_run: dict | None = None
         self._drag: dict | None = None
         self._create_drag: dict | None = None
+        # Snap lines the dragged box sits on, shown only while dragging:
+        # [{"axis": "x" | "y", "pos": page fraction}].
+        self._snap_guides: list[dict] = []
         self._text_editor: QTextEdit | None = None
         self._editing_element_id: str | None = None
         self._session_snapshot: list[dict] | None = None  # the elements when the text session began
@@ -914,11 +1009,15 @@ class EditPageWidget(QWidget):
         if self.create_mode == "select" and self.model.selected_ids:
             group = self._group_rect_px()
             if group is not None and group.contains(pos):
+                ids = list(self.model.selected_ids)
+                base = [dict(e) for e in self.model.elements]
                 self._group_drag = {
                     "start": self._point_from_pos(pos),
-                    "ids": list(self.model.selected_ids),
-                    "base": [dict(e) for e in self.model.elements],
+                    "ids": ids,
+                    "base": base,
                     "committed": False,
+                    "box": union_bounds([b for b in (self.model.element_bounds_for(m) for m in base if m["id"] in ids) if b is not None]),
+                    "snap": self._snap_setup(ids),
                 }
                 return
         for i in reversed(range(len(elements))):
@@ -942,7 +1041,8 @@ class EditPageWidget(QWidget):
                 if rect.contains(pos):
                     point = self._point_from_pos(pos)
                     self.model.select(el["id"])
-                    self._drag = {"mode": f"resize-{handle_name}", "id": el["id"], "start": point, "start_element": dict(el), "committed": False}
+                    self._drag = {"mode": f"resize-{handle_name}", "id": el["id"], "start": point, "start_element": dict(el), "committed": False,
+                                  "snap": self._snap_setup([el["id"]])}
                     return
         for i in reversed(range(len(elements))):
             el = elements[i]
@@ -963,7 +1063,8 @@ class EditPageWidget(QWidget):
             if hit_rect.contains(pos):
                 point = self._point_from_pos(pos)
                 self.model.select(el["id"])
-                self._drag = {"mode": "move", "id": el["id"], "start": point, "start_element": dict(el), "committed": False}
+                self._drag = {"mode": "move", "id": el["id"], "start": point, "start_element": dict(el), "committed": False,
+                              "snap": self._snap_setup([el["id"]]), "start_box": self.model.element_bounds_for(el)}
                 return
         point = self._point_from_pos(pos)
         if point is None:
@@ -1077,9 +1178,39 @@ class EditPageWidget(QWidget):
         )
         return rect.adjusted(-6, -6, 6, 6)
 
-    def _move_group_drag(self, point: tuple[float, float]) -> None:
+    def _snap_setup(self, exclude_ids: list[str]) -> dict:
+        """Snap lines and per-axis tolerances (page fractions) for a mouse drag
+        on this page, ignoring the dragged elements; computed once per drag."""
+        w, h = self.width(), self.height()
+        return {
+            "candidates": snap_candidates(self._elements(), exclude_ids, self.model.element_bounds_for),
+            "tol": {"x": _SNAP_PX / w if w else 0, "y": _SNAP_PX / h if h else 0},
+        }
+
+    def _snapped_move(self, box: dict | None, dx: float, dy: float, snap: dict, snapping: bool, guides: list) -> tuple[float, float]:
+        """(dx, dy) clamped so `box` stays on the page, then snapped where the
+        clamp puts it and clamped again; the snap's guides go into `guides`."""
+        if box is None:
+            return dx, dy
+        dx, dy = clamp_move(box, dx, dy)
+        if snapping:
+            s = snap_move(shift_box(box, dx, dy), snap["candidates"], snap["tol"]["x"], snap["tol"]["y"])
+            dx, dy = clamp_move(box, dx + s["dx"], dy + s["dy"])
+            guides.extend(s["guides"])
+        return dx, dy
+
+    def _show_snap_guides(self, guides: list[dict], box: dict | None) -> None:
+        kept = guides_on_box(guides, box)
+        if kept != self._snap_guides:
+            self._snap_guides = kept
+            self.update()
+
+    def _move_group_drag(self, point: tuple[float, float], snapping: bool = True) -> None:
         drag = self._group_drag
         dx, dy = point[0] - drag["start"][0], point[1] - drag["start"][1]
+        guides: list[dict] = []
+        dx, dy = self._snapped_move(drag["box"], dx, dy, drag["snap"], snapping, guides)
+        self._show_snap_guides(guides, drag["box"] and shift_box(drag["box"], dx, dy))
         changes = self.model.group_changes(drag["ids"], dx, dy, drag["base"])
         current = {el["id"]: el for el in self.model.elements}
         if all(all(current[i].get(k) == v for k, v in ch.items()) for i, ch in changes.items()):
@@ -1125,7 +1256,7 @@ class EditPageWidget(QWidget):
         if self._group_drag is not None:
             point = self._point_from_pos(e.position().toPoint())
             if point is not None:
-                self._move_group_drag(point)
+                self._move_group_drag(point, snapping=not (e.modifiers() & Qt.AltModifier))
             return
         if self._marquee is not None:
             point = self._point_from_pos(e.position().toPoint())
@@ -1153,48 +1284,85 @@ class EditPageWidget(QWidget):
         dx = point[0] - self._drag["start"][0]
         dy = point[1] - self._drag["start"][1]
         sp = self._drag["start_element"]
+        snap = self._drag["snap"]
+        # Mouse drags snap (Alt turns it off); only the edges a gesture moves
+        # snap, and a guide shows only while the box still lies on it.
+        snapping = not (e.modifiers() & Qt.AltModifier)
+        guides: list[dict] = []
+
+        def snap_axis(axis: str, value: float) -> float:
+            if not snapping:
+                return value
+            value, guide = snap_edge(value, snap["candidates"][axis], snap["tol"][axis])
+            if guide is not None:
+                guides.append({"axis": axis, "pos": guide["pos"]})
+            return value
+
         if self._drag["mode"] == "move":
             # Always translated from the PRE-gesture snapshot by the drag's
             # total delta (never incrementally), so re-clamping on every
             # intermediate move is stable: dragging past the edge and back
             # returns the element to where the cursor actually is.
+            dx, dy = self._snapped_move(self._drag["start_box"], dx, dy, snap, snapping, guides)
             changes = self.model.clamped_translate(sp, dx, dy)
+            unmoved = False
             if sp["type"] == "text_edit" and sp.get("x") is None:
                 box = self.model.text_edit_box(sp)
-                if box is not None and changes.get("x") == box["x"] and changes.get("y") == box["y"]:
-                    return  # clamped to exactly where it already is: no move
-            self._apply_drag(**changes)
+                # Clamped to exactly where it already is: no move.
+                unmoved = box is not None and changes.get("x") == box["x"] and changes.get("y") == box["y"]
+            if not unmoved:
+                self._apply_drag(**changes)
         elif self._drag["mode"] == "resize-corner":
             if sp["type"] == "shape":
-                new_x1 = min(max(sp["x1"] + dx, 0), 1)
-                new_y1 = min(max(sp["y1"] + dy, 0), 1)
+                new_x1 = min(max(snap_axis("x", sp["x1"] + dx), 0), 1)
+                new_y1 = min(max(snap_axis("y", sp["y1"] + dy), 0), 1)
                 self._apply_drag(x1=new_x1, y1=new_y1)
             elif sp["type"] == "highlight":
                 box = insets_to_box({"top": sp["top"], "left": sp["left"], "right": sp["right"], "bottom": sp["bottom"]})
-                new_x1 = min(max(box["x1"] + dx, box["x0"] + _MIN_DRAG_FRACTION), 1)
-                new_y1 = min(max(box["y1"] + dy, box["y0"] + _MIN_DRAG_FRACTION), 1)
+                new_x1 = min(max(snap_axis("x", box["x1"] + dx), box["x0"] + _MIN_DRAG_FRACTION), 1)
+                new_y1 = min(max(snap_axis("y", box["y1"] + dy), box["y0"] + _MIN_DRAG_FRACTION), 1)
                 self._apply_drag(right=1 - new_x1, bottom=1 - new_y1)
             elif sp["type"] == "image":
                 aspect = sp["height"] / sp["width"]
                 width_cap = min(1 - sp["x"], (1 - sp["y"]) / aspect)
-                width = max(_MIN_TEXT_WIDTH_FRACTION, min(sp["width"] + dx, width_cap))
+                desired = sp["width"] + dx
+                if snapping:
+                    # Width and height move together, so snap whichever of the
+                    # right and bottom edges is nearer its line (in screen px).
+                    right, bottom = sp["x"] + desired, sp["y"] + desired * aspect
+                    vx, gx = snap_edge(right, snap["candidates"]["x"], snap["tol"]["x"])
+                    vy, gy = snap_edge(bottom, snap["candidates"]["y"], snap["tol"]["y"])
+                    off_x = abs(vx - right) / snap["tol"]["x"] if gx else math.inf
+                    off_y = abs(vy - bottom) / snap["tol"]["y"] if gy else math.inf
+                    if gx and off_x <= off_y:
+                        desired = vx - sp["x"]
+                        guides.append({"axis": "x", "pos": vx})
+                    elif gy:
+                        desired = (vy - sp["y"]) / aspect
+                        guides.append({"axis": "y", "pos": vy})
+                width = max(_MIN_TEXT_WIDTH_FRACTION, min(desired, width_cap))
                 height = width * aspect
                 self._apply_drag(width=width, height=height)
         elif self._drag["mode"] == "resize-width" and sp["type"] == "new_text":
             # Width only; the height follows from the layout, as in the export.
             page_size = self.model.page_size_pt(sp["page"])
             min_width = _min_box_width_pt(sp) / page_size[0] if page_size else _MIN_TEXT_WIDTH_FRACTION
-            width = min(max(min_width, sp["width"] + dx), 1 - sp["x"])
+            right = snap_axis("x", sp["x"] + sp["width"] + dx)
+            width = min(max(min_width, right - sp["x"]), 1 - sp["x"])
             changes = {"width": width}
             if page_size:
                 changes["height"] = derived_height_fraction({**sp, "width": width}, *page_size)
             self._apply_drag(**changes)
         elif self._drag["mode"] == "resize-width":
-            width = max(_MIN_TEXT_WIDTH_FRACTION, min(sp["width"] + dx, 1 - sp["x"]))
+            right = snap_axis("x", sp["x"] + sp["width"] + dx)
+            width = max(_MIN_TEXT_WIDTH_FRACTION, min(right - sp["x"], 1 - sp["x"]))
             self._apply_drag(width=width)
         elif self._drag["mode"] == "resize-height":
-            height = max(_MIN_TEXT_HEIGHT_FRACTION, min(sp["height"] + dy, 1 - sp["y"]))
+            bottom = snap_axis("y", sp["y"] + sp["height"] + dy)
+            height = max(_MIN_TEXT_HEIGHT_FRACTION, min(bottom - sp["y"], 1 - sp["y"]))
             self._apply_drag(height=height)
+        current = next((el for el in self.model.elements if el["id"] == self._drag["id"]), None)
+        self._show_snap_guides(guides, self.model.element_bounds_for(current) if current is not None else None)
 
     def mouseReleaseEvent(self, e) -> None:
         # Mirrors mousePressEvent's left-button guard: only the button that
@@ -1202,6 +1370,7 @@ class EditPageWidget(QWidget):
         # mid-stroke neither commits nor cancels what is being drawn.
         if e.button() != Qt.LeftButton:
             return
+        self._show_snap_guides([], None)  # guides show only while dragging
         if self._group_drag is not None:
             self._group_drag = None  # the single undo step was pushed on the first real move
             return
@@ -1355,7 +1524,7 @@ class EditPageWidget(QWidget):
 
     def _show_text_editor(self, element_id: str, snapshot: list[dict]) -> None:
         el = next(e for e in self.model.elements if e["id"] == element_id)
-        editor = QTextEdit(self)
+        editor = _AddTextEdit(self, self._undo_text_editor)
         # Laid out like the export: no frame or scroll bars, wrapped at the
         # box's width (breaking an over-long word), padding as the document
         # margin and a fixed line height (refresh_text_editor).
@@ -1393,6 +1562,23 @@ class EditPageWidget(QWidget):
             self.model.update_text(el["id"], text=text)
         self.refresh_text_editor()
 
+    def _undo_text_editor(self) -> None:
+        """Ctrl+Z in the Add Text editor: undoes back to the last change of
+        TEXT, passing over layout-format steps (a restyle's), with the
+        refresh held until the end so it adds none while undoing."""
+        editor = self._text_editor
+        if editor is None:
+            return
+        doc = editor.document()
+        text = editor.toPlainText()
+        self._formatting_editor = True
+        try:
+            while doc.isUndoAvailable() and editor.toPlainText() == text:
+                editor.undo()
+        finally:
+            self._formatting_editor = False
+        self._text_editor_changed(editor)
+
     def refresh_text_editor(self) -> None:
         """Keeps the open editor's font and box in step with its element after
         typing or a restyle."""
@@ -1421,7 +1607,6 @@ class EditPageWidget(QWidget):
             editor.setFont(font)
             doc = editor.document()
             padding = PADDING_PT * s
-            doc.setDocumentMargin(padding)
             line_height = el["size"] * LINE_HEIGHT_FACTOR * el.get("line_spacing", 1.0) * s
             # Qt puts a fixed-height line's baseline 4/5 of the line height
             # (less the font's leading) below the line's top; the export puts
@@ -1432,18 +1617,8 @@ class EditPageWidget(QWidget):
             first_baseline = line_height * 4 / 5 - max(0.0, QFontMetricsF(font).leading())
             top_offset = padding + el["size"] * s - first_baseline
             raise_px = int(math.ceil(max(0.0, -top_offset)))
-            root = doc.rootFrame()
-            frame_format = root.frameFormat()
-            frame_format.setTopMargin(top_offset + raise_px)
-            root.setFrameFormat(frame_format)
-            block_format = QTextBlockFormat()
-            block_format.setLineHeight(line_height, QTextBlockFormat.FixedHeight.value)
-            block_format.setAlignment(
-                {"left": Qt.AlignLeft, "center": Qt.AlignHCenter, "right": Qt.AlignRight}[el.get("align", "left")]
-            )
-            cursor = QTextCursor(doc)
-            cursor.select(QTextCursor.Document)
-            cursor.mergeBlockFormat(block_format)
+            alignment = {"left": Qt.AlignLeft, "center": Qt.AlignHCenter, "right": Qt.AlignRight}[el.get("align", "left")]
+            _format_editor_document(doc, padding, top_offset + raise_px, line_height, alignment)
         finally:
             self._formatting_editor = False
         # The box's own width (where the layout wraps) and derived height.
@@ -1665,6 +1840,21 @@ class EditPageWidget(QWidget):
         self._paint_group_selection(painter)
         self._paint_hover_run(painter)
         self._paint_create_preview(painter)
+        self._paint_snap_guides(painter)
+
+    def _paint_snap_guides(self, painter: QPainter) -> None:
+        """A 1px accent line across the page for each snap line in use."""
+        if not self._snap_guides:
+            return
+        w, h = self.width(), self.height()
+        painter.setPen(QPen(_GUIDE_COLOR, 1))
+        for g in self._snap_guides:
+            if g["axis"] == "x":
+                x = min(max(round(g["pos"] * w), 0), w - 1)  # page edge lines stay visible
+                painter.drawLine(x, 0, x, h)
+            else:
+                y = min(max(round(g["pos"] * h), 0), h - 1)
+                painter.drawLine(0, y, w, y)
 
     def _paint_new_text(self, painter: QPainter, el: dict) -> None:
         """Draws an added-text box from the export's own layout: background,
@@ -1704,7 +1894,11 @@ class EditPageWidget(QWidget):
                     y = origin.y() + underline["offset"] * s
                     painter.setPen(QPen(color, underline["thickness"] * s))
                     painter.drawLine(QPointF(origin.x(), y), QPointF(origin.x() + line["width"] * s, y))
-        if el["y"] + el["height"] > 1 + 1e-9:
+        # The layout's height, like the box itself (the stored one can be
+        # stale), as a fraction of the page's height in points like the export.
+        size = self.model.page_size_pt(el["page"])
+        page_h_pt = size[1] if size is not None else self.height() / s
+        if page_h_pt and el["y"] + layout["height"] / page_h_pt > 1 + 1e-9:
             # Just outside the box, clipped to the page so its bottom edge
             # shows where the page cuts the text off.
             outline = box.adjusted(-2, -2, 2, 2).intersected(QRectF(self.rect())).adjusted(1, 1, -1, -1)

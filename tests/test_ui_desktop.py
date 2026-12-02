@@ -6474,3 +6474,184 @@ def test_an_invalid_patch_on_a_selected_box_pushes_no_undo_step(tmp_path):
     dlg._apply_text_style(line_spacing=3.0)
     assert len(dlg.model._undo_stack) == depth
     assert next(e for e in dlg.model.elements if e["id"] == el_id)["size"] == 14
+
+
+# ---- Edit PDF: Duplicate (Ctrl+D) and snap-and-align guides ----
+
+
+def _shortcut(dlg, keys):
+    from PySide6.QtGui import QShortcut
+    return next(s for s in dlg.findChildren(QShortcut) if s.key().toString() == keys)
+
+
+def test_duplicate_selected_new_text(tmp_path):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    original = dlg.model.add(_new_text_element(page=1, x=0.2, y=0.3, width=0.25, height=0.05, text="Copy me"))
+    dlg.model._undo_stack.clear()
+    for trigger in (lambda: _shortcut(dlg, "Ctrl+D").activated.emit(), lambda: dlg.text_panel.duplicate_btn.click()):
+        dlg.model.select(original)
+        assert dlg.text_panel.duplicate_btn.isEnabled()
+        trigger()
+        assert len(dlg.model.elements) == 2
+        src_el, copy = dlg.model.elements
+        assert copy["id"] != original and dlg.model.selected_id == copy["id"]
+        assert copy["text"] == "Copy me"
+        assert copy["x"] == pytest.approx(src_el["x"] + 0.03) and copy["y"] == pytest.approx(src_el["y"] + 0.03)
+        dlg._handle_shortcut("undo")  # one undo step removes the copy
+        assert [e["id"] for e in dlg.model.elements] == [original]
+
+
+def test_duplicate_copies_a_group_as_a_group_and_skips_text_edits(tmp_path):
+    dlg, src = _dialog_with_text(tmp_path)
+    text_edit = dlg.model.add(_text_edit_element(run_index=0, text="Changed"))
+    shape = dlg.model.add(_shape_element(x0=0.3, y0=0.3, x1=0.4, y1=0.4))
+    stroke = dlg.model.add(_stroke_element())
+    dlg.model._undo_stack.clear()
+
+    dlg.model.select(text_edit)
+    assert not dlg.text_panel.duplicate_btn.isEnabled()  # a text_edit is tied to its own run
+    _shortcut(dlg, "Ctrl+D").activated.emit()
+    assert len(dlg.model.elements) == 3 and dlg.model.can_undo is False
+
+    dlg.model.select_many([text_edit, shape, stroke])
+    _shortcut(dlg, "Ctrl+D").activated.emit()
+    assert len(dlg.model.elements) == 5
+    copies = dlg.model.elements[3:]
+    assert [c["type"] for c in copies] == ["shape", "stroke"]
+    assert dlg.model.selected_ids == [c["id"] for c in copies] and dlg.model.selected_id is None
+    assert copies[0]["x0"] == pytest.approx(0.33)
+    dlg._handle_shortcut("undo")
+    assert len(dlg.model.elements) == 3
+
+
+def _send_mouse(widget, kind, pos, modifiers=Qt.NoModifier):
+    """A mouse event straight to the page widget, with keyboard modifiers
+    (QTest.mouseMove cannot carry any)."""
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    etype = {"press": QEvent.MouseButtonPress, "move": QEvent.MouseMove, "release": QEvent.MouseButtonRelease}[kind]
+    button = Qt.NoButton if kind == "move" else Qt.LeftButton
+    buttons = Qt.NoButton if kind == "release" else Qt.LeftButton
+    event = QMouseEvent(etype, QPointF(pos), QPointF(widget.mapToGlobal(pos)), button, buttons, modifiers)
+    QApplication.sendEvent(widget, event)
+
+
+def _snap_page(create_mode="select"):
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    return model, _white_page_widget(model, create_mode)
+
+
+@pytest.mark.parametrize("alt", [False, True])
+def test_drag_snaps_to_page_centre(alt):
+    model, widget = _snap_page()
+    el_id = model.add(_laid_out_new_text(400, 600, x=0.1, y=0.1, width=0.2))
+    model.select(None)
+    el = dict(model.elements[0])
+    start = widget._element_rect_px(el).center()
+    # The box's centre is at 80 px; 117 px right puts it 3 px short of the
+    # page's centre line (200 px).
+    end = start + QPoint(117, 0)
+    modifiers = Qt.AltModifier if alt else Qt.NoModifier
+    _send_mouse(widget, "press", start, modifiers)
+    _send_mouse(widget, "move", start + QPoint(50, 0), modifiers)
+    _send_mouse(widget, "move", end, modifiers)
+    moved = next(e for e in model.elements if e["id"] == el_id)
+    if alt:
+        assert moved["x"] == pytest.approx(0.1 + 117 / 400)
+        assert not widget._snap_guides
+    else:
+        assert moved["x"] + moved["width"] / 2 == pytest.approx(0.5, abs=1e-12)
+        assert widget._snap_guides == [{"axis": "x", "pos": 0.5}]
+        guide = _render_widget(widget).pixelColor(200, 500)  # a 1px accent line down the page
+        assert guide.blue() > 150 and guide.red() < 100
+    assert moved["y"] == el["y"]
+    _send_mouse(widget, "release", end, modifiers)
+    assert not widget._snap_guides  # guides only while dragging
+    assert not _is_blue(_render_widget(widget).pixelColor(200, 500))
+
+
+def _is_blue(color) -> bool:
+    return color.blue() > 150 and color.red() < 100
+
+
+def test_resizing_added_text_snaps_only_the_moving_right_edge():
+    model, widget = _snap_page("new_text")
+    el_id = model.add(_laid_out_new_text(400, 600, x=0.1, y=0.1, width=0.25))
+    el = dict(model.elements[0])
+    handle = widget._resize_handles(el)["width"].center()
+    end = handle + QPoint(57, 0)  # the right edge, 140 px, lands 3 px short of 200 px
+    _send_mouse(widget, "press", handle)
+    _send_mouse(widget, "move", end)
+    resized = next(e for e in model.elements if e["id"] == el_id)
+    assert resized["x"] == el["x"]
+    assert resized["x"] + resized["width"] == pytest.approx(0.5, abs=1e-12)
+    assert widget._snap_guides == [{"axis": "x", "pos": 0.5}]
+    _send_mouse(widget, "release", end)
+    assert not widget._snap_guides
+
+
+def test_group_drag_snaps_the_groups_box():
+    model = EditElementsModel()
+    widget = _white_page_widget(model, "select")
+    a = model.add(_shape_element(x0=0.1, y0=0.1, x1=0.2, y1=0.2))
+    b = model.add(_shape_element(x0=0.25, y0=0.15, x1=0.3, y1=0.25))
+    model.select_many([a, b])
+    start = _px(widget, 0.2, 0.15)
+    end = start + QPoint(117, 0)  # the group's centre, 80 px, ends 3 px short of 200 px
+    _send_mouse(widget, "press", start)
+    _send_mouse(widget, "move", end)
+    shapes = {e["id"]: e for e in model.elements}
+    assert (shapes[a]["x0"] + shapes[b]["x1"]) / 2 == pytest.approx(0.5, abs=1e-12)
+    assert shapes[b]["x1"] - shapes[a]["x0"] == pytest.approx(0.2)
+    assert widget._snap_guides == [{"axis": "x", "pos": 0.5}]
+    _send_mouse(widget, "release", end)
+    assert not widget._snap_guides
+
+
+def test_arrow_key_nudges_never_snap(tmp_path):
+    dlg, src = _dialog_with_text(tmp_path)
+    el_id = dlg.model.add(_shape_element(x0=0.002, y0=0.3, x1=0.1, y1=0.4))
+    dlg.model.select(el_id)
+    QTest.keyClick(dlg, Qt.Key_Right)
+    el = next(e for e in dlg.model.elements if e["id"] == el_id)
+    assert el["x0"] == pytest.approx(0.006)
+
+
+@pytest.mark.parametrize("restyle", ["size", "color"])
+def test_undo_in_the_add_text_editor_undoes_typing_not_a_format_step(tmp_path, restyle):
+    dlg, src, widget = _panel_dialog(tmp_path)
+    _placed_text(widget, (0.3, 0.5), "Hello")
+    editor = widget._text_editor
+    if restyle == "size":
+        dlg.text_panel.size_spin.setValue(24)
+    else:
+        dlg.text_panel.color_swatches["#0000ff"].click()
+    assert widget._text_editor is editor
+    QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+    assert editor.toPlainText() == ""
+    assert widget.editing_text_element()["text"] == ""
+    if restyle == "size":
+        # The restyle itself stays, and the editor still lays out at it.
+        assert widget.editing_text_element()["size"] == 24
+        fmt = editor.document().begin().blockFormat()
+        assert fmt.lineHeight() == pytest.approx(24 * 1.2 * widget.px_per_pt)
+    widget.commit_open_editors()
+
+
+def test_off_page_flag_follows_the_layout_height_not_the_stored_one():
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    widget = _white_page_widget(model, "select")
+    el = _laid_out_new_text(400, 600, text="a\nb\nc", x=0.3, y=0.97, width=0.3)
+    el["height"] = 0.01  # stale: the layout runs off the page, the stored height does not
+    model.add(el)
+    model.select(None)
+    centre_x = int((0.3 + 0.15) * 400)
+    assert _is_red(_render_widget(widget).pixelColor(centre_x, 599))
+
+    el_id = model.elements[0]["id"]
+    model.update(el_id, y=0.5, height=0.6)  # stale the other way: the layout fits on the page
+    img = _render_widget(widget)
+    assert not any(_is_red(img.pixelColor(x, y)) for x in range(110, 240, 8) for y in range(295, 600, 4))

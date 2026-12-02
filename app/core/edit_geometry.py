@@ -79,3 +79,84 @@ def polyline_near_point(points: list[dict], point: tuple[float, float], radius_p
     if len(scaled) == 1:
         return math.hypot(target[0] - scaled[0][0], target[1] - scaled[0][1]) <= radius_px
     return any(_distance_to_segment(target, scaled[i], scaled[i + 1]) <= radius_px for i in range(len(scaled) - 1))
+
+
+# ---- Snapping ----------------------------------------------------------------
+# While a box is dragged with the mouse, its edges and centre lines snap to the
+# page's edges and centre lines and to the other elements' edges and centres on
+# the same page. Callers pass tolerances in page fractions per axis (a fixed
+# number of screen pixels divided by the page's on-screen size along that axis).
+
+
+def snap_candidates(page_elements: list[dict], exclude_ids, bounds_of=None) -> dict:
+    """Snap lines for a drag: page 0, 0.5 and 1 on both axes, then each
+    element's left/centre/right and top/middle/bottom, skipping `exclude_ids`
+    (the elements being dragged). `bounds_of` measures an element (default:
+    element_bounds); a text_edit needs one that derives its box from its run,
+    and an element it can't measure is skipped."""
+    measure = bounds_of or element_bounds
+    x = [0, 0.5, 1]
+    y = [0, 0.5, 1]
+    for el in page_elements:
+        if el["id"] in exclude_ids:
+            continue
+        b = measure(el)
+        if b is None:
+            continue
+        x += [b["left"], (b["left"] + b["right"]) / 2, b["right"]]
+        y += [b["top"], (b["top"] + b["bottom"]) / 2, b["bottom"]]
+    return {"x": x, "y": y}
+
+
+def _nearest_snap(edges: list[float], candidates: list[float], tol: float) -> dict | None:
+    """The candidate nearest to any of `edges` within `tol` (inclusive), as
+    {"pos", "delta": pos - edge}, or None. Ties go to the lower candidate,
+    then to the earlier edge."""
+    best = None
+    for edge in edges:
+        for pos in candidates:
+            distance = abs(pos - edge)
+            if distance > tol:
+                continue
+            if best is None or distance < best["distance"] or (distance == best["distance"] and pos < best["pos"]):
+                best = {"distance": distance, "pos": pos, "delta": pos - edge}
+    return best
+
+
+def snap_move(box: dict, candidates: dict, tol_x: float, tol_y: float) -> dict:
+    """The extra move that snaps `box`, per axis: the smallest
+    |candidate - edge| over the box's three lines on that axis. Returns
+    {"dx", "dy", "guides": [{"axis": "x" | "y", "pos"}]}, one guide per snapped axis."""
+    sx = _nearest_snap([box["left"], (box["left"] + box["right"]) / 2, box["right"]], candidates["x"], tol_x)
+    sy = _nearest_snap([box["top"], (box["top"] + box["bottom"]) / 2, box["bottom"]], candidates["y"], tol_y)
+    guides = []
+    if sx is not None:
+        guides.append({"axis": "x", "pos": sx["pos"]})
+    if sy is not None:
+        guides.append({"axis": "y", "pos": sy["pos"]})
+    return {"dx": sx["delta"] if sx else 0, "dy": sy["delta"] if sy else 0, "guides": guides}
+
+
+def snap_edge(value: float, candidates: list[float], tol: float) -> tuple[float, dict | None]:
+    """Snaps one moving edge (a resize) to the nearest candidate within `tol`:
+    (new value, {"pos"} guide) or (value, None)."""
+    s = _nearest_snap([value], candidates, tol)
+    return (s["pos"], {"pos": s["pos"]}) if s is not None else (value, None)
+
+
+def shift_box(b: dict, dx: float, dy: float) -> dict:
+    return {"left": b["left"] + dx, "top": b["top"] + dy, "right": b["right"] + dx, "bottom": b["bottom"] + dy}
+
+
+def guides_on_box(guides: list[dict], box: dict | None) -> list[dict]:
+    """The guides the dragged `box` still lies on (a page-edge clamp or a
+    minimum size can pull an edge off the line it snapped to)."""
+    if box is None:
+        return []
+
+    def lines(axis):
+        if axis == "x":
+            return (box["left"], (box["left"] + box["right"]) / 2, box["right"])
+        return (box["top"], (box["top"] + box["bottom"]) / 2, box["bottom"])
+
+    return [g for g in guides if any(abs(v - g["pos"]) < 1e-9 for v in lines(g["axis"]))]
