@@ -40,10 +40,11 @@ def _set_style(widget, sheet: str) -> None:
 
 def text_box_warning(el: dict) -> str | None:
     """What the panel warns about for an added-text box: running off the page
-    bottom, or characters the export's fonts cannot print."""
+    (past its bottom or right edge), or characters the export's fonts cannot
+    print."""
     parts = []
-    if el["y"] + el["height"] > 1 + 1e-9:
-        parts.append("This box runs off the bottom of the page.")
+    if el["y"] + el["height"] > 1 + 1e-9 or el["x"] + el["width"] > 1 + 1e-9:
+        parts.append("This box runs off the page.")
     bad = unsupported_chars(el.get("text", ""), el["family"], el["bold"], el["italic"])
     if bad:
         parts.append(f"These characters can't be printed: {describe_chars(bad)}")

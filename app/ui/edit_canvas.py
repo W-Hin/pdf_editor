@@ -14,7 +14,7 @@ from app.core.edit_geometry import (
 )
 from app.core.pdf_ops import text_edit_final_sizes
 from app.core.text_layout import (
-    LINE_HEIGHT_FACTOR, PADDING_PT, char_widths, derived_height_fraction, font_code, layout_text,
+    LINE_HEIGHT_FACTOR, PADDING_PT, derived_height_fraction, layout_text, min_box_width_pt,
 )
 from app.ui.widgets import box_to_insets, insets_to_box
 
@@ -51,14 +51,14 @@ LINE_SPACINGS = (1.0, 1.15, 1.5, 2.0)
 # Metric-compatible stand-ins for the base-14 fonts the export embeds.
 _QT_FAMILIES = {"helvetica": "Arial", "times": "Times New Roman", "courier": "Courier New"}
 _OFF_PAGE_COLOR = QColor(220, 40, 40)
+# The added-text fields whose change can make the widest character wider.
+_WIDENING_KEYS = frozenset({"text", "size", "family", "bold", "italic"})
 
 
-def _min_box_width_pt(el: dict) -> float:
-    """The narrowest an added-text box may be resized to: its widest single
-    character plus padding (the web app's minBoxWidthPt)."""
-    widths = char_widths(font_code(el["family"], el["bold"], el["italic"]))
-    chars = [ch for ch in el.get("text", "") if ch != "\n"] or ["W"]
-    return max(widths.get(ch, widths["?"]) for ch in chars) * el["size"] / 1000 + 2 * PADDING_PT
+def _min_box_width_fraction(el: dict, page_w_pt: float) -> float:
+    """The narrowest an added-text box may be, as a fraction of the page's
+    width: core min_box_width_pt (the web app's minBoxWidthPt)."""
+    return min_box_width_pt(el.get("text", ""), el["family"], el["bold"], el["italic"], el["size"]) / page_w_pt
 
 
 def closest_base14_family(font_name) -> str:
@@ -342,7 +342,10 @@ class EditElementsModel:
     def update_text(self, element_id: str, **changes) -> None:
         """Patches an added-text element in place (NO undo step) and derives its
         height again from the layout rule. Invalid values are ignored (see
-        valid_text_patch)."""
+        valid_text_patch). A change to the text or its font (size, family,
+        bold, italic) widens a box left narrower than its widest character
+        plus padding - the floor resizing keeps - so one glyph never draws
+        past the box's right edge."""
         changes = self.valid_text_patch(changes)
         el = next((e for e in self.elements if e["id"] == element_id), None)
         if el is None:
@@ -351,6 +354,8 @@ class EditElementsModel:
         if el["type"] == "new_text":
             size = self.page_size_pt(el["page"])
             if size is not None:
+                if _WIDENING_KEYS & changes.keys():
+                    el["width"] = max(el["width"], _min_box_width_fraction(el, size[0]))
                 el["height"] = derived_height_fraction(el, *size)
         self._notify()
 
@@ -1375,7 +1380,7 @@ class EditPageWidget(QWidget):
         elif self._drag["mode"] == "resize-width" and sp["type"] == "new_text":
             # Width only; the height follows from the layout, as in the export.
             page_size = self.model.page_size_pt(sp["page"])
-            min_width = _min_box_width_pt(sp) / page_size[0] if page_size else _MIN_TEXT_WIDTH_FRACTION
+            min_width = _min_box_width_fraction(sp, page_size[0]) if page_size else _MIN_TEXT_WIDTH_FRACTION
             right, guides = self._snap_axis(snap, "x", sp["x"] + sp["width"] + dx, snapping)
             width = min(max(min_width, right - sp["x"]), 1 - sp["x"])
             changes = {"width": width}
@@ -1888,8 +1893,8 @@ class EditPageWidget(QWidget):
     def _paint_new_text(self, painter: QPainter, el: dict) -> None:
         """Draws an added-text box from the export's own layout: background,
         border, each line at its baseline and its underline, scaled to the
-        page's pixels. A box running off the bottom of the page is outlined
-        in red (the export refuses it)."""
+        page's pixels. A box running off the bottom of the page, or past its
+        right edge, is outlined in red (the export refuses it)."""
         s = self.px_per_pt
         layout = self._new_text_layout(el)
         box = QRectF(el["x"] * self.width(), el["y"] * self.height(), el["width"] * self.width(), layout["height"] * s)
@@ -1927,9 +1932,10 @@ class EditPageWidget(QWidget):
         # stale), as a fraction of the page's height in points like the export.
         size = self.model.page_size_pt(el["page"])
         page_h_pt = size[1] if size is not None else self.height() / s
-        if page_h_pt and el["y"] + layout["height"] / page_h_pt > 1 + 1e-9:
-            # Just outside the box, clipped to the page so its bottom edge
-            # shows where the page cuts the text off.
+        off_bottom = bool(page_h_pt) and el["y"] + layout["height"] / page_h_pt > 1 + 1e-9
+        if off_bottom or el["x"] + el["width"] > 1 + 1e-9:
+            # Just outside the box, clipped to the page so its bottom or right
+            # edge shows where the page cuts the text off.
             outline = box.adjusted(-2, -2, 2, 2).intersected(QRectF(self.rect())).adjusted(1, 1, -1, -1)
             painter.setPen(QPen(_OFF_PAGE_COLOR, 2))
             painter.setBrush(Qt.NoBrush)

@@ -1,5 +1,5 @@
 // Pure state transitions for Edit PDF elements. No React, no DOM.
-import { LINE_SPACINGS, derivedHeightFraction } from "./textLayout";
+import { LINE_SPACINGS, derivedHeightFraction, minBoxWidthPt } from "./textLayout";
 
 export const NEW_TEXT_DEFAULT_WIDTH = 0.25;
 
@@ -80,6 +80,12 @@ export function placeNewText(elements, { id, page, point, style }, pageSizes) {
   return [...elements, el];
 }
 
+// The added-text fields whose change can make the widest character wider.
+const WIDENING_KEYS = ["text", "size", "family", "bold", "italic"];
+
+// A change to the text or its font (size, family, bold, italic) widens a box
+// left narrower than its widest character plus padding (minBoxWidthPt, the
+// floor resizing keeps), so one glyph never draws past the box's right edge.
 export function patchElement(elements, id, patch, pageSizes) {
   return elements.map((el) => {
     if (el.id !== id) return el;
@@ -94,7 +100,12 @@ export function patchElement(elements, id, patch, pageSizes) {
     }
     const next = { ...el, ...clean };
     const pageSize = pageSizes?.[next.page];
-    if (pageSize) next.height = derivedHeightFraction(next, pageSize);
+    if (pageSize) {
+      if (WIDENING_KEYS.some((k) => k in clean)) {
+        next.width = Math.max(next.width, minBoxWidthPt(next) / pageSize.w);
+      }
+      next.height = derivedHeightFraction(next, pageSize);
+    }
     return next;
   });
 }
@@ -147,9 +158,11 @@ export function duplicateSelection(elements, { selectedId, multiIds }, makeId) {
   return { elements: next, selectedId: group ? null : newIds[0], multiIds: group ? newIds : [] };
 }
 
+// Whether added text or an image runs off the page: past its bottom or its
+// right edge.
 export function isOffPage(el) {
   if (el.type !== "new_text" && el.type !== "image") return false;
-  return el.y + el.height > 1 + 1e-9;
+  return el.y + el.height > 1 + 1e-9 || el.x + el.width > 1 + 1e-9;
 }
 
 // Whether an Add Text edit session ends. `event` is either

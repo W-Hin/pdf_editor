@@ -60,6 +60,17 @@ def unsupported_chars(text: str, family: str, bold: bool, italic: bool) -> list:
     return sorted({ch for ch in text if ch != "\n" and ch not in widths})
 
 
+def min_box_width_pt(text: str, family: str, bold: bool, italic: bool, size: float) -> float:
+    """Narrowest box (in points) an added-text element may have: its widest
+    character plus the padding on both sides, so the layout can always place
+    at least one character per line without it spilling past the box. Empty
+    text measures "W"; a character the font lacks measures "?". Mirrored by
+    minBoxWidthPt in web/frontend/src/textLayout.js."""
+    widths = char_widths(font_code(family, bold, italic))
+    chars = [ch for ch in text if ch != "\n"] or ["W"]
+    return max(widths.get(ch, widths["?"]) for ch in chars) * size / 1000 + 2 * PADDING_PT
+
+
 _CHAR_NAMES = {
     "\t": "Tab",
     "\u2028": "line separator (U+2028)",

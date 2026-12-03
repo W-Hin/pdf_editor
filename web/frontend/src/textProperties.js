@@ -35,7 +35,7 @@ export function sizeFieldPatch(text, currentSize) {
 
 export function textBoxWarning(el) {
   const parts = [];
-  if (isOffPage(el)) parts.push("This box runs off the bottom of the page.");
+  if (isOffPage(el)) parts.push("This box runs off the page.");
   const bad = unsupportedChars(el.text ?? "", el.family, el.bold, el.italic);
   if (bad.length) parts.push(`These characters can't be printed: ${describeChars(bad)}`);
   return parts.length ? parts.join(" ") : null;

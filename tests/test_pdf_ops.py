@@ -2986,8 +2986,30 @@ def test_new_text_off_page_is_rejected(tmp_path):
     el = _new_text(y=0.97, width=0.1, text="alpha beta gamma")
     with pytest.raises(PDFError) as ei:
         _export(tmp_path, [el])
-    assert str(ei.value) == "A text box on page 1 runs off the bottom of the page — move it up or make it wider."
+    assert str(ei.value) == "A text box on page 1 runs off the page — move it up or make it wider."
     assert not (tmp_path / "out.pdf").exists()
+
+
+@pytest.mark.parametrize("over", [
+    # the box itself passes the page's right edge
+    {"x": 0.8, "width": 0.3},
+    # the box is on the page, but one glyph is wider than the box, so it
+    # draws past the box's right edge and off the page
+    {"x": 0.97, "width": 0.03, "size": 72, "text": "W"},
+])
+def test_new_text_past_the_right_edge_is_rejected(tmp_path, over):
+    with pytest.raises(PDFError) as ei:
+        _export(tmp_path, [_new_text(**over)])
+    assert str(ei.value) == "A text box on page 1 runs off the page — move it left or make it narrower."
+    assert not (tmp_path / "out.pdf").exists()
+
+
+def test_new_text_glyph_wider_than_box_but_on_the_page_is_accepted(tmp_path):
+    # Older boxes narrower than their widest glyph still export while the
+    # glyph stays on the page.
+    doc = _export(tmp_path, [_new_text(x=0.1, width=0.03, size=72, text="W")])
+    assert doc[0].get_text().strip() == "W"
+    doc.close()
 
 
 def test_new_text_unsupported_chars_rejected(tmp_path):

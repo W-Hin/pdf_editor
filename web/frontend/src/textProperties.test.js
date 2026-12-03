@@ -87,7 +87,11 @@ describe("textBoxWarning", () => {
     expect(textBoxWarning(box())).toBeNull();
   });
   it("warns when the box runs off the bottom of the page", () => {
-    expect(textBoxWarning(box({ y: 0.98 }))).toBe("This box runs off the bottom of the page.");
+    expect(textBoxWarning(box({ y: 0.98 }))).toBe("This box runs off the page.");
+  });
+  it("warns when the box runs past the right edge of the page", () => {
+    expect(textBoxWarning(box({ x: 0.8, width: 0.3 }))).toBe("This box runs off the page.");
+    expect(textBoxWarning(box({ x: 0.7, width: 0.3 }))).toBeNull();
   });
   it("lists characters the font can't print", () => {
     expect(textBoxWarning(box({ text: "Hi 中文 中" }))).toBe(
@@ -101,7 +105,7 @@ describe("textBoxWarning", () => {
   });
   it("gives both warnings together", () => {
     expect(textBoxWarning(box({ y: 0.98, text: "中" }))).toBe(
-      "This box runs off the bottom of the page. These characters can't be printed: 中"
+      "This box runs off the page. These characters can't be printed: 中"
     );
   });
 });

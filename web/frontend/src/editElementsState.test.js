@@ -13,7 +13,7 @@ import {
   shouldEndTextEdit,
   shouldPlaceNewText,
 } from "./editElementsState";
-import { derivedHeightFraction } from "./textLayout";
+import { derivedHeightFraction, minBoxWidthPt } from "./textLayout";
 
 const pageSizes = { 1: { w: 600, h: 800 } };
 const place = (point, style, els = []) =>
@@ -83,6 +83,24 @@ describe("patchElement", () => {
     const out = patchElement(els, "t1", { text: "x", size: 40 }, pageSizes)[0];
     expect(out.size).toBe(40);
     expect(out.height).toBe(els[0].height);
+  });
+  it.each([
+    [{ size: 72 }],
+    [{ family: "courier", size: 40 }],
+    [{ bold: true, size: 60 }],
+    [{ italic: true, size: 60 }],
+    [{ text: "WWW", size: 40 }],
+  ])("widens a box too narrow for its text after %o", (patch) => {
+    // The minimum width (widest character plus padding) holds after a style
+    // or text change too, not only on resize.
+    const narrow = patchElement(base(), "t1", { text: "iii", width: 0.02 }, pageSizes);
+    const after = patchElement(narrow, "t1", patch, pageSizes)[0];
+    expect(after.width).toBeCloseTo(minBoxWidthPt(after) / pageSizes[1].w, 12);
+    expect(after.height).toBeCloseTo(derivedHeightFraction(after, pageSizes[1]), 12);
+  });
+  it("never narrows a box that is wide enough", () => {
+    const after = patchElement(typed(), "t1", { size: 20, bold: true }, pageSizes)[0];
+    expect(after.width).toBe(NEW_TEXT_DEFAULT_WIDTH);
   });
   it("leaves other elements untouched", () => {
     const els = [...base(), { id: "o", type: "image", page: 1, x: 0, y: 0, width: 0.1, height: 0.1 }];
@@ -201,6 +219,11 @@ describe("isOffPage", () => {
     expect(isOffPage({ type: "new_text", y: 0.9, height: 0.2 })).toBe(true);
     expect(isOffPage({ type: "image", y: 0.5, height: 0.5 })).toBe(false);
     expect(isOffPage({ type: "rect", y: 0.9, height: 0.5 })).toBe(false);
+  });
+  it("flags text/image running past the right edge", () => {
+    expect(isOffPage({ type: "new_text", x: 0.8, width: 0.3, y: 0.1, height: 0.1 })).toBe(true);
+    expect(isOffPage({ type: "image", x: 0.8, width: 0.3, y: 0.1, height: 0.1 })).toBe(true);
+    expect(isOffPage({ type: "new_text", x: 0.7, width: 0.3, y: 0.1, height: 0.1 })).toBe(false);
   });
 });
 

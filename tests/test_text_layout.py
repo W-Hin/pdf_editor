@@ -6,11 +6,13 @@ import pytest
 
 from app.core.text_layout import (
     FONT_CODES,
+    PADDING_PT,
     char_widths,
     derived_height_fraction,
     describe_chars,
     font_code,
     layout_text,
+    min_box_width_pt,
     unsupported_chars,
 )
 
@@ -116,3 +118,18 @@ def test_widths_file_matches_python():
     data = json.loads((SRC / "textWidths.json").read_text(encoding="utf-8"))
     for code in CODES:
         assert data[code] == char_widths(code)
+
+
+def test_min_box_width_pt_is_the_widest_character_plus_padding():
+    # Mirrors minBoxWidthPt in web/frontend/src/textLayout.js.
+    w = char_widths("helv")
+    assert min_box_width_pt("il", "helvetica", False, False, 10) == pytest.approx(
+        max(w["i"], w["l"]) * 10 / 1000 + 2 * PADDING_PT)
+    assert min_box_width_pt("iWl\nl", "helvetica", False, False, 10) == pytest.approx(
+        w["W"] * 10 / 1000 + 2 * PADDING_PT)
+    # empty text measures "W"; a character the font lacks measures "?"
+    assert min_box_width_pt("", "helvetica", False, False, 10) == pytest.approx(w["W"] * 10 / 1000 + 2 * PADDING_PT)
+    assert min_box_width_pt("中", "helvetica", False, False, 10) == pytest.approx(w["?"] * 10 / 1000 + 2 * PADDING_PT)
+    # the face matters
+    cb = char_widths("cobo")
+    assert min_box_width_pt("i", "courier", True, False, 20) == pytest.approx(cb["i"] * 20 / 1000 + 2 * PADDING_PT)

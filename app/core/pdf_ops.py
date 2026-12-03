@@ -8,7 +8,7 @@ import fitz
 import pymupdf4llm
 
 from app.core.errors import PDFError
-from app.core.text_layout import describe_chars, font_code, layout_text, unsupported_chars
+from app.core.text_layout import describe_chars, font_code, layout_text, min_box_width_pt, unsupported_chars
 
 
 def open_pdf(path: str) -> fitz.Document:
@@ -882,10 +882,8 @@ def _validate_new_text(el: dict, page_rect: fitz.Rect, page_num: int) -> None:
         raise PDFError("Add some text before running.")
     if not (0 <= el["x"] <= 1) or not (0 <= el["y"] <= 1):
         raise PDFError("Text box position must be within the page.")
-    if not (0 < el["width"] <= 1):
+    if not el["width"] > 0:
         raise PDFError("Text box width must be a positive fraction of the page.")
-    if el["x"] + el["width"] > 1:
-        raise PDFError("The text box must fit within the page.")
     if el["family"] not in _NEW_TEXT_FAMILIES:
         raise PDFError(f"Unknown font family: {el['family']}")
     if el["align"] not in _NEW_TEXT_ALIGNS:
@@ -902,10 +900,21 @@ def _validate_new_text(el: dict, page_rect: fitz.Rect, page_num: int) -> None:
     bad = unsupported_chars(el["text"], el["family"], el["bold"], el["italic"])
     if bad:
         raise PDFError(f"A text box on page {page_num} contains characters the fonts can't show: {describe_chars(bad)}")
+    # The right edge of what is drawn: the box's, or that of its widest glyph
+    # plus padding when that is wider (a glyph is never broken, so it draws
+    # past a box narrower than itself).
+    drawn_width = max(
+        el["width"] * page_rect.width,
+        min_box_width_pt(el["text"], el["family"], el["bold"], el["italic"], el["size"]),
+    )
+    if el["x"] * page_rect.width + drawn_width > page_rect.width + 1e-6:
+        raise PDFError(
+            f"A text box on page {page_num} runs off the page \u2014 move it left or make it narrower."
+        )
     layout = _new_text_layout(el, page_rect.width)
     if el["y"] * page_rect.height + layout["height"] > page_rect.height + 1e-6:
         raise PDFError(
-            f"A text box on page {page_num} runs off the bottom of the page \u2014 move it up or make it wider."
+            f"A text box on page {page_num} runs off the page \u2014 move it up or make it wider."
         )
 
 

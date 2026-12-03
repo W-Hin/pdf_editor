@@ -1281,6 +1281,43 @@ def test_text_box_warning_names_invisible_characters():
     assert text_box_warning(el) == "These characters can't be printed: Tab, line separator (U+2028), 中"
 
 
+def test_text_box_warning_flags_a_box_past_the_right_edge():
+    from app.ui.edit_properties_panel import text_box_warning
+    assert text_box_warning(_new_text_element(page=1, x=0.1, width=0.2)) is None
+    assert text_box_warning(_new_text_element(page=1, x=0.9, width=0.2)) == "This box runs off the page."
+    assert text_box_warning(_new_text_element(page=1, y=0.95, height=0.1)) == "This box runs off the page."
+
+
+@pytest.mark.parametrize("patch", [
+    {"size": 72}, {"family": "courier", "size": 40}, {"bold": True, "size": 60},
+    {"italic": True, "size": 60}, {"text": "WWW"},
+])
+def test_update_text_widens_a_box_too_narrow_for_its_text(patch):
+    # The minimum width (widest character plus padding) holds after a style
+    # or text change too, not only on resize: one glyph never spills past
+    # the box's right edge.
+    from app.core.text_layout import derived_height_fraction, min_box_width_pt
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    el = _new_text_element(page=1, x=0.1, width=0.03, text="iii")
+    if "text" in patch:
+        el["size"] = 40
+    el_id = model.add(el)
+    model.update_text(el_id, **patch)
+    got = model.elements[0]
+    min_w = min_box_width_pt(got["text"], got["family"], got["bold"], got["italic"], got["size"]) / 400
+    assert got["width"] == pytest.approx(min_w)
+    assert got["height"] == pytest.approx(derived_height_fraction(got, 400, 600))
+
+
+def test_update_text_never_narrows_a_wide_enough_box():
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    el_id = model.add(_new_text_element(page=1, x=0.1, width=0.5, text="iii"))
+    model.update_text(el_id, size=20, bold=True)
+    assert model.elements[0]["width"] == 0.5
+
+
 def test_edit_model_add_and_elements_for_page():
     model = EditElementsModel()
     id1 = model.add(_new_text_element(page=1))
@@ -4251,6 +4288,27 @@ def test_off_page_box_paints_red_outline():
     img = _render_widget(widget)
     bottom = int((0.5 + model.elements[0]["height"]) * 600)
     assert not any(_is_red(img.pixelColor(centre_x, y)) for y in range(bottom - 3, bottom + 4))
+
+
+def test_box_past_the_right_edge_paints_red_outline():
+    # A box whose right edge passes the page's (x + width > 1) is flagged
+    # like one running off the bottom: the export refuses it too.
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    widget = EditPageWidget(model, page_number=1)
+    pixmap = QPixmap(400, 600)
+    pixmap.fill(QColor("white"))
+    widget.set_page_pixmap(pixmap)
+    el = _laid_out_new_text(400, 600, text="Hello", x=0.85, y=0.5, width=0.3)
+    model.add(el)
+    model.select(None)
+    mid_y = int((0.5 + el["height"] / 2) * 600)
+    assert _is_red(_render_widget(widget).pixelColor(399, mid_y))
+
+    model.update(model.elements[0]["id"], x=0.5)  # back on the page: no red
+    img = _render_widget(widget)
+    right = int(0.8 * 400)
+    assert not any(_is_red(img.pixelColor(x, mid_y)) for x in range(right - 3, right + 4))
 
 
 def test_new_text_editor_matches_the_layout_metrics():
