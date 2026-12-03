@@ -1050,9 +1050,14 @@ def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_path
             elif el["type"] == "new_text":
                 _apply_new_text(page, el)
 
-        if any(el["type"] == "new_text" for el in elements):
-            # Subsetting only shrinks the file. If MuPDF's subsetter fails on
-            # some font in this PDF, keep the full fonts: same output, larger file.
+        # Subsetting only shrinks the file. It is skipped for a PDF with form
+        # fields: subset_fonts() works on every font in the document, and a
+        # font the AcroForm's default resources (/DR) share with page content
+        # would be cut down to the characters drawn now, so filling a field
+        # later with other characters could show missing glyphs.
+        if any(el["type"] == "new_text" for el in elements) and not doc.is_form_pdf:
+            # If MuPDF's subsetter fails on some font in this PDF, keep the
+            # full fonts: same output, larger file.
             try:
                 doc.subset_fonts()
             except Exception:

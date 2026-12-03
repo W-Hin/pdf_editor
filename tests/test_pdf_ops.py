@@ -3116,3 +3116,30 @@ def test_new_text_export_survives_a_font_subsetting_failure(tmp_path, monkeypatc
     doc = _export(tmp_path, [_new_text(text="Still here")])
     assert "Still here" in doc[0].get_text()
     doc.close()
+
+
+@pytest.mark.parametrize("with_form", [True, False])
+def test_new_text_fonts_are_subset_only_without_form_fields(tmp_path, monkeypatch, with_form):
+    # A form's default resources (/DR) can share a font with page content;
+    # subsetting it would leave later form filling with missing glyphs, so a
+    # PDF with form fields keeps its full fonts.
+    calls = []
+    monkeypatch.setattr(fitz.Document, "subset_fonts", lambda self, *a, **k: calls.append(1))
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    if with_form:
+        widget = fitz.Widget()
+        widget.field_name = "full_name"
+        widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+        widget.rect = fitz.Rect(72, 600, 300, 620)
+        page.add_widget(widget)
+    input_path = tmp_path / "in.pdf"
+    doc.save(str(input_path))
+    doc.close()
+    out = tmp_path / "out.pdf"
+    edit_pdf(str(input_path), str(out), [_new_text(text="Hello")], {})
+    assert len(calls) == (0 if with_form else 1)
+    result = fitz.open(str(out))
+    assert "Hello" in result[0].get_text()
+    assert bool(result.is_form_pdf) == with_form
+    result.close()
