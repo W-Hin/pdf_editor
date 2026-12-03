@@ -1676,6 +1676,9 @@ class EditPageWidget(QWidget):
         self._text_editor = None
         self._editing_element_id = None
         self._session_snapshot = None
+        # Hidden now, not only when the deferred delete runs, so nothing
+        # painted or grabbed before then (a Run right after) shows it.
+        editor.hide()
         editor.deleteLater()
         self.model.finish_text_edit(element_id, snapshot)
         self.update()
@@ -1756,6 +1759,7 @@ class EditPageWidget(QWidget):
         self._editing_run = None
         run = info["run"]
         segments = segments_from_document(editor.document(), info["default"])
+        editor.hide()  # at once, as in _commit_text_editor
         editor.deleteLater()
         self.editor_state_changed.emit()
         pending = self.model.text_edit_for_run(self.page_number, run["index"])

@@ -6852,3 +6852,27 @@ def test_edit_pdf_dialog_exports_moved_resized_restyled_text(tmp_path):
         assert span["origin"][1] == pytest.approx(el["y"] * page_h + line["baseline"], abs=0.5)
     assert any(d.get("fill") and tuple(round(c, 2) for c in d["fill"]) == (1, 1, 0) for d in drawings)
     assert any(d.get("color") and tuple(round(c, 2) for c in d["color"]) == (1, 0, 0) for d in drawings)
+
+
+@pytest.mark.parametrize("kind", ["new_text", "run"])
+def test_a_committed_editor_is_hidden_at_once(tmp_path, kind):
+    # deleteLater() alone leaves the editor on screen until the event loop
+    # runs deferred deletes; anything painted or grabbed before that (a Run
+    # straight after the click that ends typing) would still show it.
+    dlg, src = _dialog_with_text(tmp_path)
+    dlg.show()
+    QTest.qWaitForWindowExposed(dlg)
+    widget = dlg._page_widgets[0]
+    if kind == "new_text":
+        dlg._set_create_mode("new_text")
+        _placed_text(widget, (0.3, 0.5), "Hello")
+        editor = widget._text_editor
+    else:
+        dlg._set_create_mode("text")
+        _dclick_run(widget, 0)
+        editor = widget._run_editor
+    assert editor is not None and editor.isVisible()
+    widget.commit_open_editors()
+    # Checked before any event processing, so before the deferred delete.
+    assert not editor.isVisible()
+    dlg.close()
