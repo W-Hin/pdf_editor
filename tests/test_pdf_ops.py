@@ -3010,8 +3010,24 @@ def test_new_text_off_page_is_rejected(tmp_path):
 def test_new_text_past_the_right_edge_is_rejected(tmp_path, over):
     with pytest.raises(PDFError) as ei:
         _export(tmp_path, [_new_text(**over)])
-    assert str(ei.value) == "A text box on page 1 runs off the page — move it left or make it narrower."
+    assert str(ei.value) == "A text box on page 1 runs off the page — move it left or make the text smaller."
     assert not (tmp_path / "out.pdf").exists()
+
+
+@pytest.mark.parametrize("dx", [-1e-6, 1e-6, -0.01, 0.01])
+def test_new_text_right_edge_check_is_the_clients_rule(tmp_path, dx):
+    # Run refuses exactly what the clients flag: runs_past_right_edge, i.e.
+    # x + max(width, min box width) > 1, around the threshold.
+    from app.core.text_layout import min_box_width_pt, runs_past_right_edge
+    min_w = min_box_width_pt("W", "helvetica", False, False, 72) / 595
+    el = _new_text(x=1 - min_w + dx, width=0.03, size=72, text="W")
+    flagged = runs_past_right_edge(el, 595)
+    assert flagged == (dx > 0)
+    if flagged:
+        with pytest.raises(PDFError, match="runs off the page"):
+            _export(tmp_path, [el])
+    else:
+        _export(tmp_path, [el]).close()
 
 
 def test_new_text_glyph_wider_than_box_but_on_the_page_is_accepted(tmp_path):
@@ -3142,4 +3158,31 @@ def test_new_text_fonts_are_subset_only_without_form_fields(tmp_path, monkeypatc
     result = fitz.open(str(out))
     assert "Hello" in result[0].get_text()
     assert bool(result.is_form_pdf) == with_form
+    result.close()
+
+
+def test_new_text_fonts_are_not_subset_when_the_acroform_keeps_default_resources(tmp_path, monkeypatch):
+    # After flattening, /AcroForm can have an empty /Fields but keep /DR:
+    # is_form_pdf is then falsy, yet the /DR fonts can still be shared, so
+    # subsetting is skipped too.
+    calls = []
+    monkeypatch.setattr(fitz.Document, "subset_fonts", lambda self, *a, **k: calls.append(1))
+    doc = fitz.open()
+    doc.new_page(width=595, height=842)
+    acro = doc.get_new_xref()
+    doc.update_object(
+        acro, "<< /Fields [] /DR << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
+    )
+    doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"{acro} 0 R")
+    input_path = tmp_path / "in.pdf"
+    doc.save(str(input_path))
+    doc.close()
+    check = fitz.open(str(input_path))
+    assert not check.is_form_pdf
+    check.close()
+    out = tmp_path / "out.pdf"
+    edit_pdf(str(input_path), str(out), [_new_text(text="Hello")], {})
+    assert calls == []
+    result = fitz.open(str(out))
+    assert "Hello" in result[0].get_text()
     result.close()

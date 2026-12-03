@@ -14,7 +14,7 @@ from app.core.edit_geometry import (
 )
 from app.core.pdf_ops import text_edit_final_sizes
 from app.core.text_layout import (
-    LINE_HEIGHT_FACTOR, PADDING_PT, derived_height_fraction, layout_text, min_box_width_pt,
+    LINE_HEIGHT_FACTOR, PADDING_PT, derived_height_fraction, layout_text, min_box_width_pt, runs_past_right_edge,
 )
 from app.ui.widgets import box_to_insets, insets_to_box
 
@@ -1382,7 +1382,10 @@ class EditPageWidget(QWidget):
             page_size = self.model.page_size_pt(sp["page"])
             min_width = _min_box_width_fraction(sp, page_size[0]) if page_size else _MIN_TEXT_WIDTH_FRACTION
             right, guides = self._snap_axis(snap, "x", sp["x"] + sp["width"] + dx, snapping)
-            width = min(max(min_width, right - sp["x"]), 1 - sp["x"])
+            # The floor is outermost: a box with too little room left keeps its
+            # minimum width (and stays flagged) instead of being capped at the
+            # page edge below it, where Run would still refuse it unflagged.
+            width = max(min_width, min(right - sp["x"], 1 - sp["x"]))
             changes = {"width": width}
             if page_size:
                 changes["height"] = derived_height_fraction({**sp, "width": width}, *page_size)
@@ -1935,9 +1938,11 @@ class EditPageWidget(QWidget):
         # The layout's height, like the box itself (the stored one can be
         # stale), as a fraction of the page's height in points like the export.
         size = self.model.page_size_pt(el["page"])
-        page_h_pt = size[1] if size is not None else self.height() / s
+        page_w_pt, page_h_pt = size if size is not None else (self.width() / s, self.height() / s)
         off_bottom = bool(page_h_pt) and el["y"] + layout["height"] / page_h_pt > 1 + 1e-9
-        if off_bottom or el["x"] + el["width"] > 1 + 1e-9:
+        # Run's own right-edge rule: the box or its widest glyph plus padding.
+        off_right = runs_past_right_edge(el, page_w_pt) if page_w_pt else el["x"] + el["width"] > 1 + 1e-9
+        if off_bottom or off_right:
             # Just outside the box, clipped to the page so its bottom or right
             # edge shows where the page cuts the text off.
             outline = box.adjusted(-2, -2, 2, 2).intersected(QRectF(self.rect())).adjusted(1, 1, -1, -1)

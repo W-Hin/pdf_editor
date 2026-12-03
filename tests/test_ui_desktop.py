@@ -1281,11 +1281,52 @@ def test_text_box_warning_names_invisible_characters():
     assert text_box_warning(el) == "These characters can't be printed: Tab, line separator (U+2028), 中"
 
 
+_OFF_RIGHT = "This box runs off the page — move it left or make the text smaller."
+_OFF_BOTTOM = "This box runs off the page — move it up or make it wider."
+
+
 def test_text_box_warning_flags_a_box_past_the_right_edge():
     from app.ui.edit_properties_panel import text_box_warning
-    assert text_box_warning(_new_text_element(page=1, x=0.1, width=0.2)) is None
-    assert text_box_warning(_new_text_element(page=1, x=0.9, width=0.2)) == "This box runs off the page."
-    assert text_box_warning(_new_text_element(page=1, y=0.95, height=0.1)) == "This box runs off the page."
+    assert text_box_warning(_new_text_element(page=1, x=0.1, width=0.2), 400) is None
+    assert text_box_warning(_new_text_element(page=1, x=0.9, width=0.2), 400) == _OFF_RIGHT
+    assert text_box_warning(_new_text_element(page=1, y=0.95, height=0.1), 400) == _OFF_BOTTOM
+    # the box ends on the page, but its widest glyph plus padding does not
+    wide = {**_new_text_element(page=1, x=0.97, width=0.03, text="W"), "size": 72}
+    assert text_box_warning(wide, 400) == _OFF_RIGHT
+
+
+def test_wide_glyph_box_at_the_right_edge_stays_flagged_when_resized():
+    # The review's scenario: a box at x=0.97 whose glyph is wider than the
+    # room left. It is flagged by the same rule as Run; dragging its width
+    # handle keeps the minimum width (it is not capped at 1 - x below it),
+    # so it stays flagged and the warning stays, as Run still refuses it.
+    from app.core.text_layout import derived_height_fraction, min_box_width_pt
+    from app.ui.edit_properties_panel import text_box_warning
+    model = EditElementsModel()
+    model.set_page_text_info(1, [], 0, 400, 600)
+    el = {**_new_text_element(page=1, x=0.97, y=0.4, width=0.03, text="W"), "size": 72}
+    el["height"] = derived_height_fraction(el, 400, 600)
+    model.add(el)
+    widget = EditPageWidget(model, page_number=1)
+    pixmap = QPixmap(400, 600)
+    pixmap.fill(QColor("white"))
+    widget.set_page_pixmap(pixmap)
+    mid_y = int((0.4 + el["height"] / 2) * 600)
+    assert text_box_warning(model.elements[0], 400) == _OFF_RIGHT
+    model.select(None)
+    assert _is_red(_render_widget(widget).pixelColor(399, mid_y))
+
+    model.select(model.elements[0]["id"])
+    start = widget._resize_handles(model.elements[0])["width"].center()
+    end = QPoint(start.x() - 30, start.y())
+    QTest.mousePress(widget, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(widget, end)
+    QTest.mouseRelease(widget, Qt.LeftButton, Qt.NoModifier, end)
+    resized = model.elements[0]
+    assert resized["width"] == pytest.approx(min_box_width_pt("W", "helvetica", False, False, 72) / 400)
+    assert text_box_warning(resized, 400) == _OFF_RIGHT
+    model.select(None)
+    assert _is_red(_render_widget(widget).pixelColor(399, mid_y))
 
 
 @pytest.mark.parametrize("patch", [

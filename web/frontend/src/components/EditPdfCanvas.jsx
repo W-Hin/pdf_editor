@@ -20,11 +20,13 @@ import {
   duplicateSelection,
   finishTextEdit,
   isOffPage,
+  keepPlaceNotice,
   patchElement,
   placeNewText,
   shiftForPaste,
   shouldEndTextEdit,
   shouldPlaceNewText,
+  textBoxResizeWidth,
   unmeasuredPageNotice,
 } from "../editElementsState";
 import {
@@ -38,7 +40,7 @@ import {
   snapMove,
   unionBounds,
 } from "../editGeometry";
-import { minBoxWidthPt, pxPerPt } from "../textLayout";
+import { pxPerPt } from "../textLayout";
 import { FAMILY_OPTIONS, MARKUP_COLORS, isNoopPatch, propertiesPanelTarget, textBoxWarning } from "../textProperties";
 import NewTextBox, { isInsideTextEditKeep } from "./NewTextBox";
 import PageScrollViewer, { DEFAULT_MAX_SIZE as PAGE_THUMBNAIL_MAX_SIZE } from "./PageScrollViewer";
@@ -338,6 +340,12 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     // mode button never reaches the outside-mousedown listener below).
     endTextEdit({ select: false });
   }, [activeMode]);
+
+  // The "page couldn't be measured" notice goes once it is stale: on a
+  // selection, a placement (a box opened for typing) or a mode change.
+  useEffect(() => {
+    setPlaceNotice((notice) => keepPlaceNotice(notice, { activeMode, selectedId, multiIds, editingTextId }));
+  }, [activeMode, selectedId, multiIds, editingTextId]);
 
   // An Add Text session ends on a press outside the box and the properties
   // panel (see shouldEndTextEdit). Capture phase, so presses whose handlers
@@ -1128,7 +1136,14 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     if (!point) return;
     const notice = unmeasuredPageNotice({ pageSizes, page: pageNumber, sizesLoaded: pageSizesLoaded });
     setPlaceNotice(notice);
-    if (notice) return;
+    if (notice) {
+      // As the click that follows would: a press on empty page deselects.
+      // Doing it now keeps the notice (see keepPlaceNotice) from being
+      // cleared by that deselection.
+      setSelectedId(null);
+      setMultiIds([]);
+      return;
+    }
     const id = newElementId();
     const before = elementsRef.current;
     const next = placeNewText(before, { id, page: pageNumber, point, style: newTextDefaults }, pageSizes);
@@ -1188,10 +1203,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
       updated = moveElement(startElement, move.dx, move.dy);
     } else if (drag.mode === "resize-width" && startElement.type === "new_text") {
       // Width only; the height follows from the layout (patchElement).
-      const pageSize = pageSizes[startElement.page];
-      const minWidth = pageSize ? minBoxWidthPt(startElement) / pageSize.w : 0.05;
       const right = snapAxis("x", startElement.x + startElement.width + dx);
-      const width = Math.min(Math.max(minWidth, right - startElement.x), 1 - startElement.x);
+      const width = textBoxResizeWidth(startElement, right, pageSizes[startElement.page]);
       updated = patchElement([startElement], startElement.id, { width }, pageSizes)[0];
     } else if (drag.mode === "resize-width") {
       const right = snapAxis("x", startElement.x + startElement.width + dx);
@@ -1801,7 +1814,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
         pxPerPt={pxPerPt(pageRef.current?.getBoundingClientRect().width, pageSize)}
         selected={el.id === selectedId}
         editing={editing}
-        offPage={isOffPage(el)}
+        offPage={isOffPage(el, pageSize)}
         onText={(text) => patchEditingText({ text })}
         onPatch={patchEditingText}
         onFinish={() => endTextEdit()}
@@ -2204,10 +2217,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
             aria-label={mode.label}
             aria-pressed={activeMode === mode.id}
             className={activeMode === mode.id ? "edit-pdf-canvas__mode-button edit-pdf-canvas__mode-button--active" : "edit-pdf-canvas__mode-button"}
-            onClick={() => {
-              setActiveMode(mode.id);
-              setPlaceNotice(null);
-            }}
+            onClick={() => setActiveMode(mode.id)}
           >
             <mode.icon size={16} weight="regular" />
             {activeMode === mode.id && mode.label}
@@ -2392,7 +2402,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
         <TextPropertiesPanel
           mode={panel.mode}
           style={panel.mode === "defaults" ? newTextDefaults : panel.mode === "new_text" ? panel.element : null}
-          warning={panel.mode === "new_text" ? textBoxWarning(panel.element) : null}
+          warning={panel.mode === "new_text" ? textBoxWarning(panel.element, pageSizes[panel.element.page]) : null}
           notice={activeMode === "new_text" ? placeNotice : null}
           canDuplicate={Boolean(panel.element) && panel.element.type !== "text_edit"}
           onChange={(patch) => {

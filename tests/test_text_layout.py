@@ -126,6 +126,17 @@ def test_widths_file_matches_python():
         assert data[code] == char_widths(code)
 
 
+def test_runs_past_right_edge_uses_the_effective_width():
+    # Mirrors runsPastRightEdge in web/frontend/src/textLayout.js.
+    from app.core.text_layout import runs_past_right_edge
+    el = {"text": "W", "family": "helvetica", "bold": False, "italic": False, "size": 72, "x": 0.97, "width": 0.03}
+    min_w = min_box_width_pt("W", "helvetica", False, False, 72) / 600
+    assert runs_past_right_edge(el, 600)
+    assert not runs_past_right_edge({**el, "x": 1 - min_w}, 600)
+    assert runs_past_right_edge({**el, "x": 0.5, "width": 0.6}, 600)
+    assert not runs_past_right_edge({**el, "x": 0.5, "width": 0.5}, 600)
+
+
 def test_min_box_width_pt_is_the_widest_character_plus_padding():
     # Mirrors minBoxWidthPt in web/frontend/src/textLayout.js.
     w = char_widths("helv")

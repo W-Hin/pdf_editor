@@ -86,12 +86,25 @@ describe("textBoxWarning", () => {
   it("is null for a printable box on the page", () => {
     expect(textBoxWarning(box())).toBeNull();
   });
+  const page = { w: 600, h: 800 };
   it("warns when the box runs off the bottom of the page", () => {
-    expect(textBoxWarning(box({ y: 0.98 }))).toBe("This box runs off the page.");
+    expect(textBoxWarning(box({ y: 0.98 }), page)).toBe(
+      "This box runs off the page — move it up or make it wider."
+    );
   });
   it("warns when the box runs past the right edge of the page", () => {
-    expect(textBoxWarning(box({ x: 0.8, width: 0.3 }))).toBe("This box runs off the page.");
-    expect(textBoxWarning(box({ x: 0.7, width: 0.3 }))).toBeNull();
+    expect(textBoxWarning(box({ x: 0.8, width: 0.3 }), page)).toBe(
+      "This box runs off the page — move it left or make the text smaller."
+    );
+    expect(textBoxWarning(box({ x: 0.7, width: 0.3 }), page)).toBeNull();
+  });
+  it("warns when a glyph wider than the box takes it past the right edge (same rule as Run)", () => {
+    // The box itself ends on the page, but its widest glyph plus padding does not.
+    const el = box({ x: 0.97, width: 0.03, size: 72, text: "W" });
+    expect(el.x + el.width).toBeLessThanOrEqual(1);
+    expect(textBoxWarning(el, page)).toBe(
+      "This box runs off the page — move it left or make the text smaller."
+    );
   });
   it("lists characters the font can't print", () => {
     expect(textBoxWarning(box({ text: "Hi 中文 中" }))).toBe(
@@ -104,8 +117,8 @@ describe("textBoxWarning", () => {
     );
   });
   it("gives both warnings together", () => {
-    expect(textBoxWarning(box({ y: 0.98, text: "中" }))).toBe(
-      "This box runs off the page. These characters can't be printed: 中"
+    expect(textBoxWarning(box({ y: 0.98, text: "中" }), page)).toBe(
+      "This box runs off the page — move it up or make it wider. These characters can't be printed: 中"
     );
   });
 });

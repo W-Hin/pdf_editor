@@ -1392,7 +1392,9 @@ class EditPdfDialog(_ZoomedPages, ToolDialog):
         run_widget = self._open_run_widget()
         if editing is not None or (run_widget is None and selected is not None):
             el = editing.editing_text_element() if editing is not None else selected
-            panel.show_state("new_text", {**NEW_TEXT_DEFAULTS, **el}, text_box_warning(el))
+            page_size = self.model.page_size_pt(el["page"])
+            warning = text_box_warning({**NEW_TEXT_DEFAULTS, **el}, page_size[0] if page_size else None)
+            panel.show_state("new_text", {**NEW_TEXT_DEFAULTS, **el}, warning)
         elif run_widget is not None:
             panel.show_state("run", run_widget.run_editor_state(), None)
         elif self.model.has_selected_element:

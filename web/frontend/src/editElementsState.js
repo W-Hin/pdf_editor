@@ -1,5 +1,5 @@
 // Pure state transitions for Edit PDF elements. No React, no DOM.
-import { LINE_SPACINGS, derivedHeightFraction, minBoxWidthPt } from "./textLayout";
+import { LINE_SPACINGS, derivedHeightFraction, minBoxWidthPt, runsPastRightEdge } from "./textLayout";
 
 export const NEW_TEXT_DEFAULT_WIDTH = 0.25;
 
@@ -91,6 +91,16 @@ export function unmeasuredPageNotice({ pageSizes, page, sizesLoaded }) {
   return UNMEASURED_PAGE_MESSAGE;
 }
 
+// The notice still worth showing after the editor's state changed: kept only
+// while Add Text is active with nothing selected and no box being typed into.
+// A selection, a placement (which opens a box for typing) or another mode
+// clears it.
+export function keepPlaceNotice(notice, { activeMode, selectedId, multiIds, editingTextId }) {
+  if (!notice) return null;
+  if (activeMode !== "new_text" || selectedId || multiIds?.length || editingTextId) return null;
+  return notice;
+}
+
 // The added-text fields whose change can make the widest character wider.
 const WIDENING_KEYS = ["text", "size", "family", "bold", "italic"];
 
@@ -169,11 +179,29 @@ export function duplicateSelection(elements, { selectedId, multiIds }, makeId) {
   return { elements: next, selectedId: group ? null : newIds[0], multiIds: group ? newIds : [] };
 }
 
+// Whether added text or an image runs past the page's right edge. Added text
+// uses Run's own rule (runsPastRightEdge: the box or its widest glyph plus
+// padding) when the page size is known; otherwise only the box is checked.
+export function isPastRightEdge(el, pageSize) {
+  if (el.type === "new_text" && pageSize?.w) return runsPastRightEdge(el, pageSize);
+  return el.x + el.width > 1 + 1e-9;
+}
+
 // Whether added text or an image runs off the page: past its bottom or its
-// right edge.
-export function isOffPage(el) {
+// right edge (see isPastRightEdge).
+export function isOffPage(el, pageSize) {
   if (el.type !== "new_text" && el.type !== "image") return false;
-  return el.y + el.height > 1 + 1e-9 || el.x + el.width > 1 + 1e-9;
+  return el.y + el.height > 1 + 1e-9 || isPastRightEdge(el, pageSize);
+}
+
+// The width an added-text box's width handle gives it when dragged so its
+// right edge is at `right`: the drag, capped at the page edge, but never
+// below the minimum width (the floor is outermost). A box with too little
+// room left therefore keeps its minimum width and stays flagged, instead of
+// being capped below it, unflagged, while Run still refuses it.
+export function textBoxResizeWidth(el, right, pageSize) {
+  const minWidth = pageSize?.w ? minBoxWidthPt(el) / pageSize.w : 0.05;
+  return Math.max(minWidth, Math.min(right - el.x, 1 - el.x));
 }
 
 // Whether an Add Text edit session ends. `event` is either

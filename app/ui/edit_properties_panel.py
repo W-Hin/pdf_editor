@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
     QColorDialog, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from app.core.text_layout import describe_chars, unsupported_chars
+from app.core.text_layout import (
+    OFF_BOTTOM_ADVICE, OFF_RIGHT_ADVICE, describe_chars, runs_past_right_edge, unsupported_chars,
+)
 from app.ui.edit_canvas import LINE_SPACINGS
 
 _FAMILIES = ("helvetica", "times", "courier")
@@ -38,13 +40,20 @@ def _set_style(widget, sheet: str) -> None:
         widget.setStyleSheet(sheet)
 
 
-def text_box_warning(el: dict) -> str | None:
+def text_box_warning(el: dict, page_w_pt: float | None = None) -> str | None:
     """What the panel warns about for an added-text box: running off the page
-    (past its bottom or right edge), or characters the export's fonts cannot
-    print."""
+    (past its right edge by Run's own rule, runs_past_right_edge, or its
+    bottom), or characters the export's fonts cannot print. Without the
+    page's width (not loaded) only the box itself is checked on the right."""
     parts = []
-    if el["y"] + el["height"] > 1 + 1e-9 or el["x"] + el["width"] > 1 + 1e-9:
-        parts.append("This box runs off the page.")
+    if page_w_pt:
+        past_right = runs_past_right_edge(el, page_w_pt)
+    else:
+        past_right = el["x"] + el["width"] > 1 + 1e-9
+    if past_right:
+        parts.append(f"This box runs off the page — {OFF_RIGHT_ADVICE}.")
+    elif el["y"] + el["height"] > 1 + 1e-9:
+        parts.append(f"This box runs off the page — {OFF_BOTTOM_ADVICE}.")
     bad = unsupported_chars(el.get("text", ""), el["family"], el["bold"], el["italic"])
     if bad:
         parts.append(f"These characters can't be printed: {describe_chars(bad)}")

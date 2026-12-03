@@ -7,11 +7,13 @@ import {
   finishTextEdit,
   isOffPage,
   isSwallowedTypingKey,
+  keepPlaceNotice,
   patchElement,
   placeNewText,
   shiftForPaste,
   shouldEndTextEdit,
   shouldPlaceNewText,
+  textBoxResizeWidth,
   unmeasuredPageNotice,
 } from "./editElementsState";
 import { derivedHeightFraction, minBoxWidthPt } from "./textLayout";
@@ -225,6 +227,69 @@ describe("isOffPage", () => {
     expect(isOffPage({ type: "new_text", x: 0.8, width: 0.3, y: 0.1, height: 0.1 })).toBe(true);
     expect(isOffPage({ type: "image", x: 0.8, width: 0.3, y: 0.1, height: 0.1 })).toBe(true);
     expect(isOffPage({ type: "new_text", x: 0.7, width: 0.3, y: 0.1, height: 0.1 })).toBe(false);
+  });
+});
+
+// A box near the right edge whose widest glyph (plus padding) is wider than
+// the box: the box ends on the page, the glyph does not, and Run refuses it.
+const wideGlyphBox = () => ({
+  ...place({ x: 0.5, y: 0.3 })[0],
+  text: "W",
+  size: 72,
+  x: 0.97,
+  width: 0.03,
+});
+
+describe("isOffPage with the page size (the rule Run uses)", () => {
+  it("flags a box whose widest glyph runs past the right edge", () => {
+    const el = wideGlyphBox();
+    expect(isOffPage(el, pageSizes[1])).toBe(true);
+    expect(isOffPage({ ...el, x: 0.5 }, pageSizes[1])).toBe(false);
+  });
+  it("flags exactly when x + max(width, minimum width) > 1", () => {
+    const el = wideGlyphBox();
+    const minW = minBoxWidthPt(el) / pageSizes[1].w;
+    expect(isOffPage({ ...el, x: 1 - minW - 1e-6 }, pageSizes[1])).toBe(false);
+    expect(isOffPage({ ...el, x: 1 - minW + 1e-6 }, pageSizes[1])).toBe(true);
+  });
+});
+
+describe("textBoxResizeWidth", () => {
+  const ps = pageSizes[1];
+  it("follows the drag between the minimum width and the page edge", () => {
+    const el = { ...place({ x: 0.3, y: 0.3 })[0], text: "Hello", x: 0.2 };
+    expect(textBoxResizeWidth(el, 0.5, ps)).toBeCloseTo(0.3, 12);
+    expect(textBoxResizeWidth(el, 1.4, ps)).toBeCloseTo(0.8, 12);
+    expect(textBoxResizeWidth(el, 0.2, ps)).toBeCloseTo(minBoxWidthPt(el) / ps.w, 12);
+  });
+  it("keeps the minimum width outermost, so a box too wide for the room left stays flagged", () => {
+    const el = wideGlyphBox();
+    const minW = minBoxWidthPt(el) / ps.w;
+    for (const right of [0.9, 1.0, 1.3]) {
+      const width = textBoxResizeWidth(el, right, ps);
+      expect(width).toBeCloseTo(minW, 12);
+      const resized = patchElement([el], el.id, { width }, pageSizes)[0];
+      expect(isOffPage(resized, ps)).toBe(true);
+    }
+  });
+});
+
+describe("keepPlaceNotice", () => {
+  const notice = "This page couldn't be measured, so text can't be placed on it. Try reopening the file.";
+  const idle = { activeMode: "new_text", selectedId: null, multiIds: [], editingTextId: null };
+  it("keeps the notice while Add Text is active with nothing selected or being typed into", () => {
+    expect(keepPlaceNotice(notice, idle)).toBe(notice);
+  });
+  it.each([
+    ["a selection", { selectedId: "a" }],
+    ["a group selection", { multiIds: ["a", "b"] }],
+    ["a box being typed into (a placement)", { editingTextId: "t1" }],
+    ["another mode", { activeMode: "select" }],
+  ])("clears it on %s", (_, change) => {
+    expect(keepPlaceNotice(notice, { ...idle, ...change })).toBeNull();
+  });
+  it("stays null when there is no notice", () => {
+    expect(keepPlaceNotice(null, idle)).toBeNull();
   });
 });
 

@@ -9,6 +9,7 @@ import {
   layoutText,
   minBoxWidthPt,
   pxPerPt,
+  runsPastRightEdge,
   unsupportedChars,
 } from "./textLayout";
 
@@ -103,6 +104,18 @@ describe("pxPerPt", () => {
   it("is 0 while the page or its size is not measurable yet", () => {
     expect(pxPerPt(0, { w: 612, h: 792 })).toBe(0);
     expect(pxPerPt(1391, undefined)).toBe(0);
+  });
+});
+
+describe("runsPastRightEdge", () => {
+  const el = { text: "W", family: "helvetica", bold: false, italic: false, size: 72, x: 0.97, width: 0.03 };
+  const page = { w: 600, h: 800 };
+  it("uses max(width, minimum box width), like runs_past_right_edge in Python", () => {
+    const minW = minBoxWidthPt(el) / page.w;
+    expect(runsPastRightEdge(el, page)).toBe(true);
+    expect(runsPastRightEdge({ ...el, x: 1 - minW }, page)).toBe(false);
+    expect(runsPastRightEdge({ ...el, x: 0.5, width: 0.6 }, page)).toBe(true);
+    expect(runsPastRightEdge({ ...el, x: 0.5, width: 0.5 }, page)).toBe(false);
   });
 });
 

@@ -75,6 +75,23 @@ def min_box_width_pt(text: str, family: str, bold: bool, italic: bool, size: flo
     return max(widths.get(ch, widths["?"]) for ch in chars) * size / 1000 + 2 * PADDING_PT
 
 
+_EDGE_EPS = 1e-9
+
+# What to do about a box that runs off the page, shared by Run's message and
+# the desktop panel's warning (the web app's textProperties.js has the same).
+OFF_RIGHT_ADVICE = "move it left or make the text smaller"
+OFF_BOTTOM_ADVICE = "move it up or make it wider"
+
+
+def runs_past_right_edge(el: dict, page_w_pt: float) -> bool:
+    """Whether an added-text box draws past the page's right edge. Its
+    effective width is max(width, min box width): a glyph is never broken,
+    so it draws past a box narrower than itself. The one rule Run, the
+    desktop flag and warning, and the web app's runsPastRightEdge use."""
+    min_w = min_box_width_pt(el.get("text", ""), el["family"], el["bold"], el["italic"], el["size"]) / page_w_pt
+    return el["x"] + max(el["width"], min_w) > 1 + _EDGE_EPS
+
+
 _CHAR_NAMES = {
     "\t": "Tab",
     "\u2028": "line separator (U+2028)",

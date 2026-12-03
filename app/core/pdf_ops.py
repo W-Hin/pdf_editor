@@ -8,7 +8,10 @@ import fitz
 import pymupdf4llm
 
 from app.core.errors import PDFError
-from app.core.text_layout import describe_chars, font_code, layout_text, min_box_width_pt, unsupported_chars
+from app.core.text_layout import (
+    OFF_BOTTOM_ADVICE, OFF_RIGHT_ADVICE, describe_chars, font_code, layout_text, runs_past_right_edge,
+    unsupported_chars,
+)
 
 
 def open_pdf(path: str) -> fitz.Document:
@@ -900,22 +903,12 @@ def _validate_new_text(el: dict, page_rect: fitz.Rect, page_num: int) -> None:
     bad = unsupported_chars(el["text"], el["family"], el["bold"], el["italic"])
     if bad:
         raise PDFError(f"A text box on page {page_num} contains characters the fonts can't show: {describe_chars(bad)}")
-    # The right edge of what is drawn: the box's, or that of its widest glyph
-    # plus padding when that is wider (a glyph is never broken, so it draws
-    # past a box narrower than itself).
-    drawn_width = max(
-        el["width"] * page_rect.width,
-        min_box_width_pt(el["text"], el["family"], el["bold"], el["italic"], el["size"]),
-    )
-    if el["x"] * page_rect.width + drawn_width > page_rect.width + 1e-6:
-        raise PDFError(
-            f"A text box on page {page_num} runs off the page \u2014 move it left or make it narrower."
-        )
+    # The same rule the desktop and web apps flag a box with, so they agree.
+    if runs_past_right_edge(el, page_rect.width):
+        raise PDFError(f"A text box on page {page_num} runs off the page \u2014 {OFF_RIGHT_ADVICE}.")
     layout = _new_text_layout(el, page_rect.width)
     if el["y"] * page_rect.height + layout["height"] > page_rect.height + 1e-6:
-        raise PDFError(
-            f"A text box on page {page_num} runs off the page \u2014 move it up or make it wider."
-        )
+        raise PDFError(f"A text box on page {page_num} runs off the page \u2014 {OFF_BOTTOM_ADVICE}.")
 
 
 def _new_text_layout(el: dict, page_width: float) -> dict:
@@ -923,6 +916,18 @@ def _new_text_layout(el: dict, page_width: float) -> dict:
         el["text"], el["family"], el["bold"], el["italic"], el["size"],
         el.get("line_spacing", 1.0), el["width"] * page_width, el["align"],
     )
+
+
+def _has_form_fonts(doc: fitz.Document) -> bool:
+    """Whether the document has form fields, or an /AcroForm that keeps
+    default resources (/DR) whose fonts a later form fill would use."""
+    if doc.is_form_pdf:
+        return True
+    try:
+        kind, _ = doc.xref_get_key(doc.pdf_catalog(), "AcroForm/DR")
+    except Exception:
+        return False
+    return kind != "null"
 
 
 def _apply_new_text(page: fitz.Page, el: dict) -> None:
@@ -1051,11 +1056,12 @@ def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_path
                 _apply_new_text(page, el)
 
         # Subsetting only shrinks the file. It is skipped for a PDF with form
-        # fields: subset_fonts() works on every font in the document, and a
-        # font the AcroForm's default resources (/DR) share with page content
-        # would be cut down to the characters drawn now, so filling a field
-        # later with other characters could show missing glyphs.
-        if any(el["type"] == "new_text" for el in elements) and not doc.is_form_pdf:
+        # fields, or with an AcroForm that keeps default resources (/DR) and
+        # no fields (common after flattening): subset_fonts() works on every
+        # font in the document, and a font /DR shares with page content would
+        # be cut down to the characters drawn now, so filling a field later
+        # with other characters could show missing glyphs.
+        if any(el["type"] == "new_text" for el in elements) and not _has_form_fonts(doc):
             # If MuPDF's subsetter fails on some font in this PDF, keep the
             # full fonts: same output, larger file.
             try:

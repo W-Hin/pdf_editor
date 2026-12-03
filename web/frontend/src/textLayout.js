@@ -173,3 +173,12 @@ export function minBoxWidthPt({ text, family, bold, italic, size }) {
   }
   return (widest * size) / 1000 + 2 * PADDING_PT;
 }
+
+// Whether an added-text box draws past the page's right edge. Its effective
+// width is max(width, minimum box width): a glyph is never broken, so it
+// draws past a box narrower than itself. The rule Run uses; mirrors
+// runs_past_right_edge in app/core/text_layout.py.
+export function runsPastRightEdge(el, pageSize) {
+  const minW = minBoxWidthPt(el) / pageSize.w;
+  return el.x + Math.max(el.width, minW) > 1 + 1e-9;
+}
