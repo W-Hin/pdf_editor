@@ -25,6 +25,7 @@ import {
   shiftForPaste,
   shouldEndTextEdit,
   shouldPlaceNewText,
+  unmeasuredPageNotice,
 } from "../editElementsState";
 import {
   clampMove,
@@ -251,6 +252,9 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   const [markerColor, setMarkerColor] = useState(MARKER_COLORS[0]);
   const [markerWidth, setMarkerWidth] = useState("medium");
   const [pageSizes, setPageSizes] = useState({}); // { [pageNumber]: { w, h } } in PDF points
+  const [pageSizesLoaded, setPageSizesLoaded] = useState(false); // the text-runs fetch has settled
+  // Why the last Add Text press placed nothing (see unmeasuredPageNotice), or null.
+  const [placeNotice, setPlaceNotice] = useState(null);
   const [multiIds, setMultiIds] = useState([]); // ids picked by the Select marquee
   const [marquee, setMarquee] = useState(null); // { page, start, current } | null
   const [erasingIds, setErasingIds] = useState([]); // strokes swept by the eraser, not yet committed
@@ -394,6 +398,8 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
   useEffect(() => {
     if (!fileId || !pageCount) return;
     let cancelled = false;
+    setPageSizesLoaded(false);
+    setPlaceNotice(null);
     async function loadRuns() {
       const perPage = await Promise.all(
         Array.from({ length: pageCount }, (_, i) => i + 1).map((pageNumber) =>
@@ -414,6 +420,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
         setRuns(perPage.flatMap((p) => p.runs));
         setPageRotations(Object.fromEntries(perPage.map((p) => [p.page, p.rotation])));
         setPageSizes(Object.fromEntries(perPage.filter((p) => p.size).map((p) => [p.page, p.size])));
+        setPageSizesLoaded(true);
       }
     }
     loadRuns();
@@ -1119,6 +1126,9 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
     e.preventDefault();
     const point = pointFromEvent(pageRef, e);
     if (!point) return;
+    const notice = unmeasuredPageNotice({ pageSizes, page: pageNumber, sizesLoaded: pageSizesLoaded });
+    setPlaceNotice(notice);
+    if (notice) return;
     const id = newElementId();
     const before = elementsRef.current;
     const next = placeNewText(before, { id, page: pageNumber, point, style: newTextDefaults }, pageSizes);
@@ -2194,7 +2204,10 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
             aria-label={mode.label}
             aria-pressed={activeMode === mode.id}
             className={activeMode === mode.id ? "edit-pdf-canvas__mode-button edit-pdf-canvas__mode-button--active" : "edit-pdf-canvas__mode-button"}
-            onClick={() => setActiveMode(mode.id)}
+            onClick={() => {
+              setActiveMode(mode.id);
+              setPlaceNotice(null);
+            }}
           >
             <mode.icon size={16} weight="regular" />
             {activeMode === mode.id && mode.label}
@@ -2380,6 +2393,7 @@ export default function EditPdfCanvas({ fileId, pageCount, onChange }) {
           mode={panel.mode}
           style={panel.mode === "defaults" ? newTextDefaults : panel.mode === "new_text" ? panel.element : null}
           warning={panel.mode === "new_text" ? textBoxWarning(panel.element) : null}
+          notice={activeMode === "new_text" ? placeNotice : null}
           canDuplicate={Boolean(panel.element) && panel.element.type !== "text_edit"}
           onChange={(patch) => {
             if (panel.mode === "defaults") setNewTextDefaults((d) => ({ ...d, ...patch }));

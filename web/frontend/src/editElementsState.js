@@ -80,6 +80,17 @@ export function placeNewText(elements, { id, page, point, style }, pageSizes) {
   return [...elements, el];
 }
 
+export const UNMEASURED_PAGE_MESSAGE =
+  "This page couldn't be measured, so text can't be placed on it. Try reopening the file.";
+
+// What an Add Text press on `page` says when no box can be placed because
+// the page's size is unknown: the message once the sizes have loaded (the
+// page's failed), nothing while they are still loading or for a measured page.
+export function unmeasuredPageNotice({ pageSizes, page, sizesLoaded }) {
+  if (pageSizes?.[page] || !sizesLoaded) return null;
+  return UNMEASURED_PAGE_MESSAGE;
+}
+
 // The added-text fields whose change can make the widest character wider.
 const WIDENING_KEYS = ["text", "size", "family", "bold", "italic"];
 

@@ -252,8 +252,9 @@ const TITLES = {
 // The Edit PDF properties side panel. Presentational: the canvas decides the
 // mode and what a change or action does. Carries the text-edit keep
 // attribute so using it never ends an Add Text session, and buttons don't
-// take focus, so the caret stays in the box being typed into.
-export default function TextPropertiesPanel({ mode, style, warning, canDuplicate, onChange, onAction }) {
+// take focus, so the caret stays in the box being typed into. `notice` says
+// why the last Add Text press placed nothing, in any mode.
+export default function TextPropertiesPanel({ mode, style, warning, notice, canDuplicate, onChange, onAction }) {
   return (
     <aside
       className="text-props"
@@ -264,6 +265,12 @@ export default function TextPropertiesPanel({ mode, style, warning, canDuplicate
       }}
     >
       <h3 className="text-props__title">{TITLES[mode]}</h3>
+      {notice && (
+        <p className="text-props__warning" role="status">
+          <Warning size={14} weight="bold" />
+          <span>{notice}</span>
+        </p>
+      )}
       {mode === "defaults" && <p className="text-props__hint">Click the page to place a box with this style.</p>}
       {mode === "hint" && (
         <p className="text-props__hint">Select an item to change it here, or use Add Text to place a new text box.</p>

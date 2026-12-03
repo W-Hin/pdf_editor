@@ -12,6 +12,7 @@ import {
   shiftForPaste,
   shouldEndTextEdit,
   shouldPlaceNewText,
+  unmeasuredPageNotice,
 } from "./editElementsState";
 import { derivedHeightFraction, minBoxWidthPt } from "./textLayout";
 
@@ -296,5 +297,19 @@ describe("isSwallowedTypingKey", () => {
     expect(isSwallowedTypingKey(key("d"))).toBe(false);
     expect(isSwallowedTypingKey(key("b", { ctrlKey: true }))).toBe(false);
     expect(isSwallowedTypingKey(key("z", { ctrlKey: true }))).toBe(false);
+  });
+});
+
+describe("unmeasuredPageNotice", () => {
+  it("says so when Add Text is clicked on a page whose size failed to load", () => {
+    expect(unmeasuredPageNotice({ pageSizes, page: 2, sizesLoaded: true })).toBe(
+      "This page couldn't be measured, so text can't be placed on it. Try reopening the file."
+    );
+  });
+  it("says nothing for a measured page", () => {
+    expect(unmeasuredPageNotice({ pageSizes, page: 1, sizesLoaded: true })).toBeNull();
+  });
+  it("says nothing while the page sizes are still loading", () => {
+    expect(unmeasuredPageNotice({ pageSizes: {}, page: 1, sizesLoaded: false })).toBeNull();
   });
 });
