@@ -8,7 +8,7 @@ import fitz
 import pymupdf4llm
 
 from app.core.errors import PDFError
-from app.core.text_layout import FONT_CODES, font_code, layout_text, unsupported_chars  # noqa: F401  (FONT_CODES re-exported)
+from app.core.text_layout import font_code, layout_text, unsupported_chars
 
 
 def open_pdf(path: str) -> fitz.Document:
