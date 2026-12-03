@@ -91,7 +91,12 @@ describe("textBoxWarning", () => {
   });
   it("lists characters the font can't print", () => {
     expect(textBoxWarning(box({ text: "Hi 中文 中" }))).toBe(
-      "These characters can't be printed: 中 文"
+      "These characters can't be printed: 中, 文"
+    );
+  });
+  it("names invisible characters instead of showing blanks", () => {
+    expect(textBoxWarning(box({ text: "a\tb 中\u2028" }))).toBe(
+      "These characters can't be printed: Tab, line separator (U+2028), 中"
     );
   });
   it("gives both warnings together", () => {

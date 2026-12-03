@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QColorDialog, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from app.core.text_layout import unsupported_chars
+from app.core.text_layout import describe_chars, unsupported_chars
 from app.ui.edit_canvas import LINE_SPACINGS
 
 _FAMILIES = ("helvetica", "times", "courier")
@@ -46,7 +46,7 @@ def text_box_warning(el: dict) -> str | None:
         parts.append("This box runs off the bottom of the page.")
     bad = unsupported_chars(el.get("text", ""), el["family"], el["bold"], el["italic"])
     if bad:
-        parts.append(f"These characters can't be printed: {' '.join(bad)}")
+        parts.append(f"These characters can't be printed: {describe_chars(bad)}")
     return " ".join(parts) or None
 
 

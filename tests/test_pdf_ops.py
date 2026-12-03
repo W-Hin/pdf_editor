@@ -2996,6 +2996,15 @@ def test_new_text_unsupported_chars_rejected(tmp_path):
     assert str(ei.value) == "A text box on page 1 contains characters the fonts can't show: 中"
 
 
+def test_new_text_unsupported_invisible_chars_are_named(tmp_path):
+    with pytest.raises(PDFError) as ei:
+        _export(tmp_path, [_new_text(text="a\tb\u2028c\u200b")])
+    assert str(ei.value) == (
+        "A text box on page 1 contains characters the fonts can't show: "
+        "Tab, U+200B, line separator (U+2028)"
+    )
+
+
 def test_new_text_rejects_bad_line_spacing_and_border_width(tmp_path):
     with pytest.raises(PDFError) as ei:
         _export(tmp_path, [_new_text(line_spacing=1.3)])

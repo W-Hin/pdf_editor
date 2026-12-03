@@ -8,6 +8,7 @@ from app.core.text_layout import (
     FONT_CODES,
     char_widths,
     derived_height_fraction,
+    describe_chars,
     font_code,
     layout_text,
     unsupported_chars,
@@ -82,6 +83,16 @@ def test_line_spacing_affects_baselines_and_height():
 
 def test_unsupported_chars():
     assert unsupported_chars("a中b😀\n", "helvetica", False, False) == ["中", "😀"]
+
+
+def test_describe_chars_names_invisible_characters():
+    assert describe_chars(["中", "文"]) == "中, 文"
+    assert describe_chars(["\t"]) == "Tab"
+    assert describe_chars(["\u2028", "\u2029"]) == "line separator (U+2028), paragraph separator (U+2029)"
+    # any other control, format or whitespace character gets its code point
+    assert describe_chars(["\x07", "\r", "\u200b", "\u3000", "\U0001f600"]) == (
+        "U+0007, U+000D, U+200B, U+3000, \U0001f600"
+    )
 
 
 def test_derived_height_fraction():

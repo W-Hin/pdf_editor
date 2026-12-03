@@ -8,7 +8,7 @@ import fitz
 import pymupdf4llm
 
 from app.core.errors import PDFError
-from app.core.text_layout import font_code, layout_text, unsupported_chars
+from app.core.text_layout import describe_chars, font_code, layout_text, unsupported_chars
 
 
 def open_pdf(path: str) -> fitz.Document:
@@ -901,7 +901,7 @@ def _validate_new_text(el: dict, page_rect: fitz.Rect, page_num: int) -> None:
             _hex_to_rgb(el[key])
     bad = unsupported_chars(el["text"], el["family"], el["bold"], el["italic"])
     if bad:
-        raise PDFError(f"A text box on page {page_num} contains characters the fonts can't show: {' '.join(bad)}")
+        raise PDFError(f"A text box on page {page_num} contains characters the fonts can't show: {describe_chars(bad)}")
     layout = _new_text_layout(el, page_rect.width)
     if el["y"] * page_rect.height + layout["height"] > page_rect.height + 1e-6:
         raise PDFError(

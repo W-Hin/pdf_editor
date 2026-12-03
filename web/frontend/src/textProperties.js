@@ -1,6 +1,6 @@
 // Pure logic behind the Edit PDF properties panel. No React, no DOM.
 import { isOffPage } from "./editElementsState";
-import { unsupportedChars } from "./textLayout";
+import { describeChars, unsupportedChars } from "./textLayout";
 
 export const MARKUP_COLORS = ["#1f2937", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#9c36b5", "#ffffff"];
 export const FAMILY_OPTIONS = ["helvetica", "times", "courier"];
@@ -37,7 +37,7 @@ export function textBoxWarning(el) {
   const parts = [];
   if (isOffPage(el)) parts.push("This box runs off the bottom of the page.");
   const bad = unsupportedChars(el.text ?? "", el.family, el.bold, el.italic);
-  if (bad.length) parts.push(`These characters can't be printed: ${bad.join(" ")}`);
+  if (bad.length) parts.push(`These characters can't be printed: ${describeChars(bad)}`);
   return parts.length ? parts.join(" ") : null;
 }
 

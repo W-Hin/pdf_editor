@@ -4,6 +4,7 @@ import {
   LINE_SPACINGS,
   PADDING_PT,
   derivedHeightFraction,
+  describeChars,
   fontCode,
   layoutText,
   minBoxWidthPt,
@@ -49,6 +50,17 @@ describe("helpers", () => {
 
   it("unsupportedChars iterates by code point", () => {
     expect(unsupportedChars("a中b😀\n", "helvetica", false, false)).toEqual(["中", "😀"]);
+  });
+
+  it("describeChars names invisible characters, like describe_chars in Python", () => {
+    expect(describeChars(["中", "文"])).toBe("中, 文");
+    expect(describeChars(["\t"])).toBe("Tab");
+    expect(describeChars(["\u2028", "\u2029"])).toBe(
+      "line separator (U+2028), paragraph separator (U+2029)"
+    );
+    expect(describeChars(["\x07", "\r", "\u200b", "\u3000", "\u{1f600}"])).toBe(
+      "U+0007, U+000D, U+200B, U+3000, \u{1f600}"
+    );
   });
 
   it("derivedHeightFraction matches layout height over page height", () => {

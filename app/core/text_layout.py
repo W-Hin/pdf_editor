@@ -60,6 +60,27 @@ def unsupported_chars(text: str, family: str, bold: bool, italic: bool) -> list:
     return sorted({ch for ch in text if ch != "\n" and ch not in widths})
 
 
+_CHAR_NAMES = {
+    "\t": "Tab",
+    "\u2028": "line separator (U+2028)",
+    "\u2029": "paragraph separator (U+2029)",
+}
+
+
+def describe_chars(chars) -> str:
+    """Readable, comma-separated list of characters for a message. Invisible
+    ones (control, format and whitespace characters) are named - "Tab",
+    "line separator (U+2028)" or "U+XXXX" - instead of showing as blanks.
+    Mirrored by describeChars in web/frontend/src/textLayout.js."""
+    def label(ch: str) -> str:
+        if ch in _CHAR_NAMES:
+            return _CHAR_NAMES[ch]
+        if not ch.isprintable():
+            return f"U+{ord(ch):04X}"
+        return ch
+    return ", ".join(label(ch) for ch in chars)
+
+
 def layout_text(
     text: str,
     family: str,

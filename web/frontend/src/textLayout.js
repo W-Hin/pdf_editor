@@ -41,6 +41,28 @@ export function unsupportedChars(text, family, bold, italic) {
   return Array.from(bad).sort((a, b) => a.codePointAt(0) - b.codePointAt(0));
 }
 
+const CHAR_NAMES = {
+  "\t": "Tab",
+  "\u2028": "line separator (U+2028)",
+  "\u2029": "paragraph separator (U+2029)",
+};
+
+// Readable, comma-separated list of characters for a message. Invisible ones
+// (control, format and whitespace characters - Python's not isprintable())
+// are named - "Tab", "line separator (U+2028)" or "U+XXXX" - instead of
+// showing as blanks. Mirrors describe_chars in app/core/text_layout.py.
+export function describeChars(chars) {
+  return chars
+    .map((ch) => {
+      if (Object.prototype.hasOwnProperty.call(CHAR_NAMES, ch)) return CHAR_NAMES[ch];
+      if (ch !== " " && /^[\p{C}\p{Z}]$/u.test(ch)) {
+        return `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+      }
+      return ch;
+    })
+    .join(", ");
+}
+
 export function layoutText({
   text,
   family,

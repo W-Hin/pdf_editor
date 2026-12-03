@@ -1275,6 +1275,12 @@ def _new_text_element(page, x=0.1, y=0.1, width=0.2, height=0.1, text="Hello"):
     }
 
 
+def test_text_box_warning_names_invisible_characters():
+    from app.ui.edit_properties_panel import text_box_warning
+    el = _new_text_element(page=1, text="a\tb 中\u2028")
+    assert text_box_warning(el) == "These characters can't be printed: Tab, line separator (U+2028), 中"
+
+
 def test_edit_model_add_and_elements_for_page():
     model = EditElementsModel()
     id1 = model.add(_new_text_element(page=1))
