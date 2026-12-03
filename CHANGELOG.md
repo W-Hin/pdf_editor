@@ -18,6 +18,7 @@ change to the engine lands in both.
 - **Edit PDF added text can use ™ and the minus sign.** A box that becomes too narrow after
   a style change widens to fit, and a box that runs past the right edge of the page is
   flagged the same way in both apps and on Run.
+- **Fixed:** PDF to Markdown now keeps the text of pages the OCR tool turned upright.
 - **Fixed (Edit PDF added text):** on the desktop, a selected or newly typed text box can
   now be restyled (font, size, colour, bold/italic/underline, alignment). Moved or resized
   boxes export where they were drawn: lines past the box are no longer dropped and long

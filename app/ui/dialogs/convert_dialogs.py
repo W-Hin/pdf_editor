@@ -43,7 +43,7 @@ class ToWordDialog(ToolDialog):
 
 class PdfToMarkdownDialog(ToolDialog):
     title = "PDF to Markdown"
-    preview_note = "PDF to Markdown extracts text and images — the result can't be previewed as a PDF page. Note: a page auto-rotated by this app's own OCR tool may come through with missing text, due to a known limitation in the underlying conversion library."
+    preview_note = "PDF to Markdown extracts text and images — the result can't be previewed as a PDF page."
 
     def run_operation(self, input_paths: list[str], params: dict) -> list[str]:
         input_path = input_paths[0]

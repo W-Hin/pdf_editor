@@ -2746,18 +2746,11 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
     return str(ocr_output)
 
 
-def test_pdf_to_markdown_zip_on_rotated_ocred_page_documents_known_limitation(tmp_path):
-    # This is NOT a test of desired behavior - it locks in a KNOWN, ALREADY
-    # INVESTIGATED limitation (see the comment in pdf_to_markdown_zip and
-    # this session's systematic-debugging investigation): pymupdf4llm has
-    # its own internal OCR-detection step that cannot see the existing
-    # invisible text on a page auto-rotated by this app's own OCR feature
-    # (a structural issue in the third-party library, confirmed unfixable
-    # via TEXT_MEDIABOX_CLIP, margins, or use_ocr=NEVER - individually or
-    # combined). If this test ever starts FAILING (i.e., the text IS found),
-    # that means a pymupdf4llm upgrade fixed this upstream - revisit the
-    # limitation note in pdf_to_markdown_zip and this tool's previewNote
-    # rather than treating this test failure as a regression to "fix" back.
+def test_pdf_to_markdown_zip_keeps_the_text_of_a_page_the_ocr_tool_turned_upright(tmp_path):
+    # Up to ocrmypdf 17.11 the text layer on a page that the OCR tool
+    # auto-rotated was invisible to pymupdf4llm, so this text was missing from
+    # the Markdown. ocrmypdf 17.14.2 (the minimum in requirements.txt) writes
+    # it so that it comes through.
     from app.core.ocr import ocr_pdf
 
     output_path_ocr = _build_rotated_ocr_pdf(tmp_path, ocr_pdf)
@@ -2767,7 +2760,7 @@ def test_pdf_to_markdown_zip_on_rotated_ocred_page_documents_known_limitation(tm
 
     with zipfile.ZipFile(zip_path) as zf:
         md_text = zf.read("document.md").decode("utf-8")
-    assert "verify automatic page orientation detection" not in md_text
+    assert "verify automatic page orientation detection" in md_text
 
 
 def test_get_page_size_returns_the_displayed_size_including_rotation(tmp_path):
