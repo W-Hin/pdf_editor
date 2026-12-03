@@ -47,6 +47,7 @@ def build_cases():
     cases.append(case("empty_text", ""))
     cases.append(case("single_glyph_wider_than_box", "W", size=72, box_width_pt=20))
     cases.append(case("leading_spaces", "  indented"))
+    cases.append(case("trademark_and_minus", "Price™ −5 and Brand™ − more", box_width_pt=80))
     return cases
 
 

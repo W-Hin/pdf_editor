@@ -949,14 +949,14 @@
     },
     {
      "baseline": 49.6,
-     "text": "— em … • ™ ©",
-     "width": 89.908,
+     "text": "— em … • ™",
+     "width": 81.914,
      "x": 2.0
     },
     {
      "baseline": 66.4,
-     "text": "é ñ ü",
-     "width": 31.136,
+     "text": "© é ñ ü",
+     "width": 45.346,
      "x": 2.0
     }
    ],
@@ -1124,5 +1124,51 @@
    "text": "  indented"
   },
   "name": "leading_spaces"
+ },
+ {
+  "expected": {
+   "height": 71.2,
+   "lines": [
+    {
+     "baseline": 16.0,
+     "text": "Price™ −5",
+     "width": 65.744,
+     "x": 2.0
+    },
+    {
+     "baseline": 32.8,
+     "text": "and",
+     "width": 23.352,
+     "x": 2.0
+    },
+    {
+     "baseline": 49.6,
+     "text": "Brand™ −",
+     "width": 63.42,
+     "x": 2.0
+    },
+    {
+     "baseline": 66.4,
+     "text": "more",
+     "width": 31.892,
+     "x": 2.0
+    }
+   ],
+   "underline": {
+    "offset": 2.1,
+    "thickness": 0.7000000000000001
+   }
+  },
+  "input": {
+   "align": "left",
+   "bold": false,
+   "box_width_pt": 80,
+   "family": "helvetica",
+   "italic": false,
+   "line_spacing": 1.0,
+   "size": 14,
+   "text": "Price™ −5 and Brand™ − more"
+  },
+  "name": "trademark_and_minus"
  }
 ]

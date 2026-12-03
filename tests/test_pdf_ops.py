@@ -2973,6 +2973,16 @@ def test_smart_punctuation_round_trips(tmp_path):
     doc.close()
 
 
+@pytest.mark.parametrize("family,bold,italic", [
+    ("helvetica", False, False), ("times", True, False), ("courier", False, True), ("times", True, True),
+])
+def test_trademark_and_minus_sign_round_trip(tmp_path, family, bold, italic):
+    text = "Price™ −5"
+    doc = _export(tmp_path, [_new_text(width=0.6, text=text, family=family, bold=bold, italic=italic)])
+    assert doc[0].get_text().strip() == text
+    doc.close()
+
+
 def test_new_text_height_is_derived_not_sent(tmp_path):
     outs = []
     for h in (0.01, 0.9):

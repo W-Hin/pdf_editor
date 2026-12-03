@@ -52,6 +52,19 @@ describe("helpers", () => {
     expect(unsupportedChars("a中b😀\n", "helvetica", false, false)).toEqual(["中", "😀"]);
   });
 
+  it.each([
+    ["helvetica", false, false],
+    ["times", true, false],
+    ["courier", false, true],
+    ["times", true, true],
+  ])("unsupportedChars accepts ™ and the minus sign in %s bold=%s italic=%s", (family, bold, italic) => {
+    expect(unsupportedChars("Price™ −5", family, bold, italic)).toEqual([]);
+  });
+
+  it("the parity cases include ™ and the minus sign", () => {
+    expect(cases.some((c) => c.input.text.includes("™") && c.input.text.includes("−"))).toBe(true);
+  });
+
   it("describeChars names invisible characters, like describe_chars in Python", () => {
     expect(describeChars(["中", "文"])).toBe("中, 文");
     expect(describeChars(["\t"])).toBe("Tab");

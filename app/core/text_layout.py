@@ -29,11 +29,15 @@ FONT_CODES = {
     ("courier", True, True): "cobi",
 }
 
+# Code points the width tables cover (only those the face has a glyph for).
+# scripts/gen_text_assets.py writes the web mirror's tables from these.
 _RANGES = (
     (0x0020, 0x007E),
     (0x00A0, 0x017F),
     (0x2000, 0x206F),
     (0x20A0, 0x20CF),
+    (0x2122, 0x2122),  # ™ trade mark sign
+    (0x2212, 0x2212),  # − minus sign
 )
 
 

@@ -87,6 +87,12 @@ def test_unsupported_chars():
     assert unsupported_chars("a中b😀\n", "helvetica", False, False) == ["中", "😀"]
 
 
+@pytest.mark.parametrize("code", CODES)
+def test_trademark_and_minus_sign_are_supported_in_every_face(code):
+    widths = char_widths(code)
+    assert "™" in widths and "−" in widths
+
+
 def test_describe_chars_names_invisible_characters():
     assert describe_chars(["中", "文"]) == "中, 文"
     assert describe_chars(["\t"]) == "Tab"
