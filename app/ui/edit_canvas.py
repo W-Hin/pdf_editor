@@ -733,9 +733,11 @@ class EditElementsModel:
             }
         # new_text / image: x,y is the top-left corner and width/height are
         # stored, so the clamp can be expressed on the coordinates directly.
+        # The top/left edge wins (as in the web's moveElement): a box larger
+        # than the page stays at 0 instead of going negative.
         return {
-            "x": min(max(el["x"] + dx, 0), 1 - el["width"]),
-            "y": min(max(el["y"] + dy, 0), 1 - el["height"]),
+            "x": max(min(el["x"] + dx, 1 - el["width"]), 0),
+            "y": max(min(el["y"] + dy, 1 - el["height"]), 0),
         }
 
     def nudge(self, element_id: str, dx: float, dy: float) -> None:

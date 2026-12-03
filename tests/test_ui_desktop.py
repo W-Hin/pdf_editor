@@ -2877,6 +2877,19 @@ def test_edit_model_clamped_translate_for_text_edit_returns_only_xy_and_clamps_t
     assert away["x"] == pytest.approx(0.0) and away["y"] == pytest.approx(0.0)
 
 
+def test_edit_model_clamped_translate_keeps_a_box_larger_than_the_page_at_the_top_left_edge():
+    # A box taller or wider than the page: the top/left edge wins, as in the
+    # web's moveElement, so x and y never go negative.
+    model = EditElementsModel()
+    tall = _new_text_element(page=1, x=0.0, y=0.0, width=0.5, height=1.4)
+    wide = {"page": 1, "type": "image", "x": 0.0, "y": 0.0, "width": 1.3, "height": 0.2, "file_id": "sig.png"}
+    for el, dx, dy in ((tall, 0.0, 0.2), (tall, 0.0, -0.2), (wide, 0.2, 0.0), (wide, -0.2, 0.0)):
+        changes = model.clamped_translate(el, dx, dy)
+        assert changes["x"] >= 0 and changes["y"] >= 0, (el["type"], dx, dy, changes)
+    assert model.clamped_translate(tall, 0.0, 0.2)["y"] == 0.0
+    assert model.clamped_translate(wide, 0.2, 0.0)["x"] == 0.0
+
+
 def test_edit_model_nudge_moves_a_text_edit_and_never_stores_width_or_height():
     model = EditElementsModel()
     model.set_page_text_info(1, [_run(0)], rotation=0, width_pt=595, height_pt=842)
