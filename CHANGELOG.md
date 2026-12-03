@@ -5,7 +5,7 @@ and the **desktop app** (PySide6) by `PDFEditorDesktopSetup.exe` (also runnable 
 source with `python -m app.main`). Both share the same PDF engine in `app/core/`, so a
 change to the engine lands in both.
 
-## Unreleased
+## 0.20.0 — 2026-12-03
 
 - **Edit PDF added text now exports exactly as you see it (web and desktop):** one layout
   rule is shared by the preview and the export, so wrapping, spacing and position match.
@@ -15,6 +15,9 @@ change to the engine lands in both.
   a selected text box. **Duplicate** (Ctrl+D) copies a box, and snap-and-align guides help
   you line things up.
 - **Add watermark: choose the text colour (web and desktop).**
+- **Edit PDF added text can use ™ and the minus sign.** A box that becomes too narrow after
+  a style change widens to fit, and a box that runs past the right edge of the page is
+  flagged the same way in both apps and on Run.
 - **Fixed (Edit PDF added text):** on the desktop, a selected or newly typed text box can
   now be restyled (font, size, colour, bold/italic/underline, alignment). Moved or resized
   boxes export where they were drawn: lines past the box are no longer dropped and long
