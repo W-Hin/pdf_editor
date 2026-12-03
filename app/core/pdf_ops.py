@@ -1042,7 +1042,12 @@ def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_path
                 _apply_new_text(page, el)
 
         if any(el["type"] == "new_text" for el in elements):
-            doc.subset_fonts()
+            # Subsetting only shrinks the file. If MuPDF's subsetter fails on
+            # some font in this PDF, keep the full fonts: same output, larger file.
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
         doc.save(output_path)
     finally:
         doc.close()

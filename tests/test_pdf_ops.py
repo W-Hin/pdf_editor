@@ -3063,3 +3063,15 @@ def test_new_text_font_is_embedded_subset(tmp_path):
     names = [f[3] for f in fonts]
     assert any("Nimbus" in n and "Bold" in n for n in names), names
     doc.close()
+
+
+def test_new_text_export_survives_a_font_subsetting_failure(tmp_path, monkeypatch):
+    # If MuPDF's subsetter raises on some font, the Run must still write the
+    # (already correct) document with full fonts instead of failing.
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("subsetter failed")
+
+    monkeypatch.setattr(fitz.Document, "subset_fonts", boom)
+    doc = _export(tmp_path, [_new_text(text="Still here")])
+    assert "Still here" in doc[0].get_text()
+    doc.close()
