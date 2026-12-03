@@ -15,9 +15,16 @@ change to the engine lands in both.
   a selected text box. **Duplicate** (Ctrl+D) copies a box, and snap-and-align guides help
   you line things up.
 - **Add watermark: choose the text colour (web and desktop).**
-- **Fixed:** added text no longer loses lines that did not fit its box; the web preview
-  now draws added text at the page's true scale, so its wrapping matches the export; and
-  choosing a colour no longer ends the edit, so what you set is what exports.
+- **Fixed (Edit PDF added text):** on the desktop, a selected or newly typed text box can
+  now be restyled (font, size, colour, bold/italic/underline, alignment). Moved or resized
+  boxes export where they were drawn: lines past the box are no longer dropped and long
+  words wrap instead of running past the right edge. A box that runs off the page is
+  outlined in red, and Run says why instead of losing text. On the web, the preview draws
+  added text at the page's true scale (it was about 2x too small, so the export wrapped
+  differently), and picking a colour no longer ends the edit and loses the colour. A
+  reported web case where size and position reset after Run could not be reproduced; the
+  scale and colour-picker problems above are the likely causes. In both apps, a click that
+  ends typing no longer also places a new empty box.
 
 ## 0.19.0 — 2026-09-22
 
