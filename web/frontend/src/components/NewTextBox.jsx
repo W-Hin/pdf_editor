@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { X } from "@phosphor-icons/react";
-import { shouldEndTextEdit } from "../editElementsState";
+import { isSwallowedTypingKey, shouldEndTextEdit } from "../editElementsState";
 import { PADDING_PT, layoutText } from "../textLayout";
 
 // Marks everything that belongs to the open Add Text edit session: the box
@@ -77,6 +77,10 @@ export default function NewTextBox({
     if (e.key === "Escape") {
       e.preventDefault();
       onFinish();
+      return;
+    }
+    if (isSwallowedTypingKey(e)) {
+      e.preventDefault();
       return;
     }
     if (e.target !== textareaRef.current || !(e.ctrlKey || e.metaKey)) return;

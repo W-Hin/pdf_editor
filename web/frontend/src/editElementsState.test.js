@@ -6,6 +6,7 @@ import {
   duplicateSelection,
   finishTextEdit,
   isOffPage,
+  isSwallowedTypingKey,
   patchElement,
   placeNewText,
   shiftForPaste,
@@ -256,5 +257,21 @@ describe("shouldPlaceNewText", () => {
     // must not then drop a new box where the style bar used to be.
     expect(shouldPlaceNewText({ ...press, clickCount: 2 })).toBe(false);
     expect(shouldPlaceNewText({ ...press, clickCount: 3 })).toBe(false);
+  });
+});
+
+describe("isSwallowedTypingKey", () => {
+  const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, ...mods });
+
+  it("swallows Ctrl/Cmd+D while typing, so the browser's bookmark dialog never opens", () => {
+    expect(isSwallowedTypingKey(key("d", { ctrlKey: true }))).toBe(true);
+    expect(isSwallowedTypingKey(key("D", { ctrlKey: true, shiftKey: true }))).toBe(true);
+    expect(isSwallowedTypingKey(key("d", { metaKey: true }))).toBe(true);
+  });
+
+  it("leaves typing and the other shortcuts alone", () => {
+    expect(isSwallowedTypingKey(key("d"))).toBe(false);
+    expect(isSwallowedTypingKey(key("b", { ctrlKey: true }))).toBe(false);
+    expect(isSwallowedTypingKey(key("z", { ctrlKey: true }))).toBe(false);
   });
 });

@@ -174,3 +174,10 @@ export function shouldEndTextEdit(event, isInside) {
 export function shouldPlaceNewText({ onEmptyPage, sessionOpen, endedSessionThisPress, clickCount }) {
   return onEmptyPage && !sessionOpen && !endedSessionThisPress && clickCount <= 1;
 }
+
+// Whether a key pressed while typing in an added-text box must do nothing
+// but be swallowed: Ctrl/Cmd+D, which would otherwise open the browser's
+// bookmark dialog. Duplicate is off while typing, as on the desktop.
+export function isSwallowedTypingKey(event) {
+  return (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d";
+}
