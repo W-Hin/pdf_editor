@@ -1,4 +1,4 @@
-PyMuPDF>=1.24.0
+PyMuPDF>=1.24.0,<2  # 2.x is untested: Edit PDF text layout depends on its font metrics
 pdf2docx>=0.5.8
 PySide6>=6.6.0
 pytest>=8.0.0
@@ -8,7 +8,7 @@ uvicorn[standard]>=0.29.0
 python-multipart>=0.0.9
 httpx>=0.27.0
 numpy>=1.24.0
-pymupdf4llm>=0.0.17
+pymupdf4llm>=0.0.17,<2  # 2.x requires PyMuPDF 2.x
 pikepdf>=10.0.0
 python-pptx>=1.0.2
 openpyxl>=3.1.5
