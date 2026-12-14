@@ -4,7 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import time
 
-import fitz
+import pymupdf
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
@@ -33,7 +33,7 @@ def _close_every_window_after_each_test():
 
 
 def _pdf(tmp_path, pages=6, name="doc.pdf", sizes=None):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(pages):
         w, h = (sizes[i] if sizes else (595, 842))
         doc.new_page(width=w, height=h).insert_text((40, 60), f"Page {i + 1}", fontsize=20)
@@ -406,7 +406,7 @@ def _dialog(cls, tmp_path, pages=5):
 
 
 def _out_texts(path):
-    with fitz.open(path) as doc:
+    with pymupdf.open(path) as doc:
         return [page.get_text().strip() for page in doc]
 
 
@@ -524,7 +524,7 @@ def test_rotate_previews_the_turn_as_the_angle_changes(tmp_path):
     cell = dlg.page_grid.cells()[0]
     assert cell._page_rect().width() > cell._page_rect().height()  # 270 turns a portrait page sideways
     out = dlg.run_operation([path], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         assert all(p.rotation == 270 for p in doc)  # what was previewed is what was written
 
 
@@ -580,7 +580,7 @@ def test_page_numbers_preview_position_and_format_match_the_output(tmp_path):
     dlg.format_box.setCurrentIndex(dlg.format_box.findData("page-x-of-y"))
     assert len(dark_pixels("bottom")) > len(xs)  # "Page 2 of 3" is longer than "2"
     out = dlg.run_operation([path], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         assert "Page 2 of 3" in doc[1].get_text()
 
 
@@ -605,7 +605,7 @@ def test_merge_shows_each_file_as_its_own_titled_block_in_merge_order(tmp_path):
     dlg.file_list.clear()
     assert grid.cells() == []
     out = dlg.run_operation([a, b], {"filename": "merged.pdf"})[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         assert doc.page_count == 5  # the preview showed exactly five pages
 
 
@@ -689,7 +689,7 @@ def test_merge_files_can_be_moved_and_the_preview_and_order_follow(tmp_path):
     assert _chips(dlg) == ["1  b.pdf", "2  a.pdf", "3  c.pdf"]
     assert dlg.page_grid._titles[0].text().startswith("1. b.pdf")  # the preview blocks reordered too
     out = dlg.run_operation(dlg.selected_files(), {"filename": "m.pdf"})[0]
-    assert fitz.open(out).page_count == 6
+    assert pymupdf.open(out).page_count == 6
 
 
 def test_a_file_can_be_removed_from_its_chip_and_removing_the_last_returns_to_choosing(tmp_path):
@@ -843,7 +843,7 @@ def test_the_exported_watermark_uses_the_chosen_size_and_rotation(tmp_path):
     dlg.font_size_slider.setValue(72)
     dlg.rotation_slider.setValue(90)
     out = dlg.run_operation([path], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         spans = [
             (line["dir"], span["size"])
             for block in doc[0].get_text("dict")["blocks"] if block["type"] == 0
@@ -878,7 +878,7 @@ def test_the_preview_follows_size_and_rotation_and_matches_the_exports_orientati
     assert (upright[3] - upright[1]) > (upright[2] - upright[0]) * 3  # turned a quarter: much taller than wide
     # ...and the exported page turns the same way: also taller than wide.
     out = dlg.run_operation([path], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         pix = doc[0].get_pixmap(dpi=72)
     xs = [x for x in range(pix.width) for y in range(0, pix.height, 2) if y > 90 and pix.pixel(x, y)[1] < 235]  # y > 90 skips the page's own "Page 1" line
     ys = [y for y in range(90, pix.height) for x in range(0, pix.width, 2) if pix.pixel(x, y)[1] < 235]
@@ -932,7 +932,7 @@ def test_the_watermark_colour_button_sets_the_preview_and_export_colour(tmp_path
     assert dlg.gather_params()["color"] == "#e03131"
 
     out = dlg.run_operation([path], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         colours = [
             span["color"]
             for block in doc[0].get_text("dict")["blocks"] if block["type"] == 0

@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import pikepdf
 import pytest
 
@@ -7,7 +7,7 @@ from app.core.pdf_repair import protect_pdf, repair_pdf, unlock_pdf
 
 
 def _make_pdf(path, num_pages=5):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(num_pages):
         doc.new_page(width=595, height=842)
     doc.save(str(path))
@@ -75,7 +75,7 @@ def test_unlock_pdf_decrypts_with_correct_password(tmp_path):
     output_path = tmp_path / "unlocked.pdf"
     unlock_pdf(str(encrypted_path), str(output_path), "secret123")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.is_encrypted is False
     assert result.page_count == 3
     result.close()
@@ -106,11 +106,11 @@ def test_protect_pdf_encrypts_with_password(tmp_path):
     output_path = tmp_path / "protected.pdf"
     protect_pdf(str(input_path), str(output_path), "mypassword")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.is_encrypted is True
     result.close()
     # Confirm the exact password given actually works.
-    reopened = fitz.open(str(output_path))
+    reopened = pymupdf.open(str(output_path))
     reopened.authenticate("mypassword")
     assert reopened.page_count == 3
     reopened.close()
@@ -140,7 +140,7 @@ def test_protect_pdf_accepts_password_at_127_byte_boundary(tmp_path):
     protect_pdf(str(input_path), str(output_path), password)
 
     assert output_path.exists()
-    reopened = fitz.open(str(output_path))
+    reopened = pymupdf.open(str(output_path))
     reopened.authenticate(password)
     assert reopened.page_count == 3
     reopened.close()
@@ -282,7 +282,7 @@ def test_unlock_pdf_passes_through_unencrypted_file_with_password_supplied(tmp_p
     unlock_pdf(str(input_path), str(output_path), "some-password-nobody-asked-for")
 
     assert output_path.exists()
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.is_encrypted is False
     assert result.page_count == 3
     result.close()

@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import pytest
 import zipfile
 from pathlib import Path
@@ -30,7 +30,7 @@ def test_get_page_rotation_returns_zero_for_unrotated_page(make_pdf):
 
 
 def test_get_page_rotation_returns_the_rotation_degree(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page()
     page.set_rotation(90)
     path = tmp_path / "rotated.pdf"
@@ -53,7 +53,7 @@ def test_merge_pdfs_combines_page_counts(make_pdf, tmp_path):
     merge_pdfs([pdf_a, pdf_b], out_path)
 
     assert get_page_count(out_path) == 5
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert "A 1" in doc[0].get_text()
     assert "B 1" in doc[2].get_text()
     doc.close()
@@ -72,7 +72,7 @@ def test_extract_pages_selects_in_order(make_pdf, tmp_path):
     extract_pages(path, [3, 1], out_path)
 
     assert get_page_count(out_path) == 2
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert "Page 3" in doc[0].get_text()
     assert "Page 1" in doc[1].get_text()
     doc.close()
@@ -91,7 +91,7 @@ def test_remove_pages_drops_selected(make_pdf, tmp_path):
     remove_pages(path, [2, 3], out_path)
 
     assert get_page_count(out_path) == 2
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert "Page 1" in doc[0].get_text()
     assert "Page 4" in doc[1].get_text()
     doc.close()
@@ -109,7 +109,7 @@ def test_reorder_pages(make_pdf, tmp_path):
 
     reorder_pages(path, [3, 1, 2], out_path)
 
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert "Page 3" in doc[0].get_text()
     assert "Page 1" in doc[1].get_text()
     assert "Page 2" in doc[2].get_text()
@@ -145,7 +145,7 @@ def test_rotate_pages_all(make_pdf, tmp_path):
 
     rotate_pages(path, out_path, 90)
 
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert doc[0].rotation == 90
     assert doc[1].rotation == 90
     doc.close()
@@ -157,7 +157,7 @@ def test_rotate_pages_specific(make_pdf, tmp_path):
 
     rotate_pages(path, out_path, 180, page_numbers=[1])
 
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert doc[0].rotation == 180
     assert doc[1].rotation == 0
     doc.close()
@@ -175,7 +175,7 @@ def test_add_watermark_inserts_text(make_pdf, tmp_path):
 
     add_watermark(path, out_path, "CONFIDENTIAL")
 
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert "CONFIDENTIAL" in doc[0].get_text()
     doc.close()
 
@@ -187,7 +187,7 @@ def test_add_watermark_rejects_empty_text(make_pdf, tmp_path):
 
 
 def _watermark_span_color(path, text):
-    doc = fitz.open(path)
+    doc = pymupdf.open(path)
     try:
         d = doc[0].get_text("dict")
     finally:
@@ -234,7 +234,7 @@ def test_add_watermark_rotates_at_arbitrary_angle(make_pdf, tmp_path):
     add_watermark(path, rotated_path, "DRAFT", opacity=0.5, font_size=60, rotate=45)
 
     def sample(p):
-        doc = fitz.open(p)
+        doc = pymupdf.open(p)
         pix = doc[0].get_pixmap()
         cx, cy = pix.width // 2, pix.height // 2
         center = pix.pixel(cx, cy)[:3]
@@ -263,7 +263,7 @@ def test_add_watermark_font_size_scales_rendered_text(make_pdf, tmp_path):
     add_watermark(path, large_path, "DRAFT", opacity=0.5, font_size=80, rotate=0)
 
     def ink_width(p):
-        doc = fitz.open(p)
+        doc = pymupdf.open(p)
         d = doc[0].get_text("dict")
         doc.close()
         # make_pdf() also inserts a "Page N" label on the page, so filter to the
@@ -289,12 +289,12 @@ from app.core.pdf_ops import compress_pdf
 
 def _make_pdf_with_image(tmp_path):
     path = tmp_path / "with_image.pdf"
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page()
     # a small solid-color image, embedded via a Pixmap
-    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 200, 200))
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 200))
     pix.set_rect(pix.irect, (200, 30, 30))
-    page.insert_image(fitz.Rect(0, 0, 200, 200), pixmap=pix)
+    page.insert_image(pymupdf.Rect(0, 0, 200, 200), pixmap=pix)
     doc.save(str(path))
     doc.close()
     return str(path)
@@ -306,7 +306,7 @@ def test_compress_pdf_keeps_page_count(tmp_path):
 
     compress_pdf(path, out_path, image_quality=40)
 
-    doc = fitz.open(out_path)
+    doc = pymupdf.open(out_path)
     assert doc.page_count == 1
     doc.close()
 
@@ -379,18 +379,18 @@ def test_render_page_thumbnail_rejects_bad_page(make_pdf):
 def test_crop_pdf_reduces_cropbox_size(make_pdf, tmp_path):
     input_path = make_pdf(num_pages=1)
     output_path = tmp_path / "cropped.pdf"
-    original_rect = fitz.open(input_path)[0].rect
+    original_rect = pymupdf.open(input_path)[0].rect
 
     crop_pdf(input_path, str(output_path), top=0.1, right=0.1, bottom=0.1, left=0.1)
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     assert doc[0].rect.width == pytest.approx(original_rect.width * 0.8)
     assert doc[0].rect.height == pytest.approx(original_rect.height * 0.8)
     doc.close()
 
 
 def test_crop_pdf_applies_same_fraction_across_mixed_page_sizes(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=200, height=300)
     doc.new_page(width=400, height=600)
     input_path = tmp_path / "mixed.pdf"
@@ -400,7 +400,7 @@ def test_crop_pdf_applies_same_fraction_across_mixed_page_sizes(tmp_path):
 
     crop_pdf(str(input_path), str(output_path), top=0.1, right=0.1, bottom=0.1, left=0.1)
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result[0].rect.width == pytest.approx(200 * 0.8)
     assert result[0].rect.height == pytest.approx(300 * 0.8)
     assert result[1].rect.width == pytest.approx(400 * 0.8)
@@ -414,7 +414,7 @@ def test_crop_pdf_near_boundary_fractions_still_succeed(make_pdf, tmp_path):
 
     crop_pdf(input_path, str(output_path), top=0.49, right=0.49, bottom=0.49, left=0.49)
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     assert doc[0].rect.width > 0
     assert doc[0].rect.height > 0
     doc.close()
@@ -430,11 +430,11 @@ def test_crop_pdf_rejects_fraction_at_or_above_one(make_pdf, tmp_path):
 def test_crop_pdf_allows_keeping_less_than_half_on_an_axis(make_pdf, tmp_path):
     input_path = make_pdf(num_pages=1)
     output_path = tmp_path / "cropped.pdf"
-    original_rect = fitz.open(input_path)[0].rect
+    original_rect = pymupdf.open(input_path)[0].rect
 
     crop_pdf(input_path, str(output_path), top=0.6, right=0.05, bottom=0.05, left=0.05)
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     assert doc[0].rect.width == pytest.approx(original_rect.width * 0.9)
     assert doc[0].rect.height == pytest.approx(original_rect.height * 0.35)
     doc.close()
@@ -448,7 +448,7 @@ def test_crop_pdf_rejects_fraction_sum_at_or_above_one(make_pdf, tmp_path):
 
 
 def test_crop_pdf_handles_rotated_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.set_rotation(90)
     input_path = tmp_path / "rotated.pdf"
@@ -458,7 +458,7 @@ def test_crop_pdf_handles_rotated_page(tmp_path):
 
     crop_pdf(str(input_path), str(output_path), top=0.1, right=0.1, bottom=0.1, left=0.1)
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result[0].rotation == 90
     assert result[0].rect.width > 0
     assert result[0].rect.height > 0
@@ -478,7 +478,7 @@ def test_add_page_numbers_page_x_of_y_format(make_pdf, tmp_path):
 
     add_page_numbers(input_path, str(output_path), position="bottom-center", format="page-x-of-y")
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     assert "Page 1 of 3" in doc[0].get_text()
     assert "Page 2 of 3" in doc[1].get_text()
     assert "Page 3 of 3" in doc[2].get_text()
@@ -491,7 +491,7 @@ def test_add_page_numbers_number_of_total_format(make_pdf, tmp_path):
 
     add_page_numbers(input_path, str(output_path), position="bottom-center", format="number-of-total")
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     assert "1 / 2" in doc[0].get_text()
     doc.close()
 
@@ -507,7 +507,7 @@ def test_add_page_numbers_plain_number_appears_at_bottom(make_pdf, tmp_path):
 
     add_page_numbers(input_path, str(output_path), position="bottom-center", format="number")
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     page = doc[0]
     page_height = page.rect.height
     bottom_words = [w[4] for w in page.get_text("words") if w[1] > page_height / 2]
@@ -521,7 +521,7 @@ def test_add_page_numbers_top_position_places_text_in_top_half(make_pdf, tmp_pat
 
     add_page_numbers(input_path, str(output_path), position="top-right", format="number-of-total")
 
-    doc = fitz.open(str(output_path))
+    doc = pymupdf.open(str(output_path))
     page = doc[0]
     page_height = page.rect.height
     page_width = page.rect.width
@@ -551,7 +551,7 @@ def test_add_page_numbers_rejects_unknown_format(make_pdf, tmp_path):
 
 
 def test_add_page_numbers_raises_pdferror_on_too_narrow_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=50, height=200)
     input_path = tmp_path / "narrow.pdf"
     doc.save(str(input_path))
@@ -562,7 +562,7 @@ def test_add_page_numbers_raises_pdferror_on_too_narrow_page(tmp_path):
 
 
 def test_images_to_pdf_single_image_produces_one_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=400, height=300)
     img_bytes = page.get_pixmap().tobytes("png")
     doc.close()
@@ -572,13 +572,13 @@ def test_images_to_pdf_single_image_produces_one_page(tmp_path):
     output_path = tmp_path / "combined.pdf"
     images_to_pdf([str(img_path)], str(output_path), fit_mode="fit")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.page_count == 1
     result.close()
 
 
 def test_images_to_pdf_mixed_orientation_pages(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     portrait_bytes = doc.new_page(width=300, height=400).get_pixmap().tobytes("png")
     landscape_bytes = doc.new_page(width=400, height=300).get_pixmap().tobytes("png")
     doc.close()
@@ -590,7 +590,7 @@ def test_images_to_pdf_mixed_orientation_pages(tmp_path):
     output_path = tmp_path / "combined.pdf"
     images_to_pdf([str(portrait_path), str(landscape_path)], str(output_path), fit_mode="fit")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.page_count == 2
     assert result[0].rect.width < result[0].rect.height  # portrait image -> portrait page
     assert result[1].rect.width > result[1].rect.height  # landscape image -> landscape page
@@ -598,7 +598,7 @@ def test_images_to_pdf_mixed_orientation_pages(tmp_path):
 
 
 def test_images_to_pdf_fit_mode_does_not_overflow_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     img_bytes = doc.new_page(width=500, height=600).get_pixmap().tobytes("png")
     doc.close()
     img_path = tmp_path / "photo.png"
@@ -607,7 +607,7 @@ def test_images_to_pdf_fit_mode_does_not_overflow_page(tmp_path):
     output_path = tmp_path / "combined.pdf"
     images_to_pdf([str(img_path)], str(output_path), fit_mode="fit")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     result_page = result[0]
     bbox = result_page.get_image_bbox(result_page.get_images(full=True)[0])
     assert bbox.width <= result_page.rect.width + 0.01
@@ -616,7 +616,7 @@ def test_images_to_pdf_fit_mode_does_not_overflow_page(tmp_path):
 
 
 def test_images_to_pdf_fill_mode_covers_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     img_bytes = doc.new_page(width=500, height=600).get_pixmap().tobytes("png")
     doc.close()
     img_path = tmp_path / "photo.png"
@@ -625,7 +625,7 @@ def test_images_to_pdf_fill_mode_covers_page(tmp_path):
     output_path = tmp_path / "combined.pdf"
     images_to_pdf([str(img_path)], str(output_path), fit_mode="fill")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     result_page = result[0]
     bbox = result_page.get_image_bbox(result_page.get_images(full=True)[0])
     assert bbox.width >= result_page.rect.width - 0.01
@@ -634,7 +634,7 @@ def test_images_to_pdf_fill_mode_covers_page(tmp_path):
 
 
 def test_images_to_pdf_rejects_unknown_fit_mode(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     img_bytes = doc.new_page(width=400, height=300).get_pixmap().tobytes("png")
     doc.close()
     img_path = tmp_path / "photo.png"
@@ -654,7 +654,7 @@ def test_images_to_pdf_rejects_empty_list(tmp_path):
 def test_images_to_pdf_accepts_real_jpeg(tmp_path):
     # JPG is the headline format for this tool, but every other fixture here is
     # a PNG — this exercises the actual JPEG decode path end to end.
-    doc = fitz.open()
+    doc = pymupdf.open()
     jpeg_bytes = doc.new_page(width=400, height=300).get_pixmap().tobytes("jpg")
     doc.close()
     img_path = tmp_path / "photo.jpg"
@@ -663,15 +663,15 @@ def test_images_to_pdf_accepts_real_jpeg(tmp_path):
     output_path = tmp_path / "combined.pdf"
     images_to_pdf([str(img_path)], str(output_path), fit_mode="fit")
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.page_count == 1
     assert result[0].rect.width > result[0].rect.height  # landscape image -> landscape page
     result.close()
 
 
 # A JPEG container MuPDF happily *opens* (SOI + a well-formed JFIF APP0 header,
-# so fitz.open() and .page_count both succeed) but cannot decode — the bytes
-# after the header are garbage, with no SOF/SOS segment. fitz.open() on an image
+# so pymupdf.open() and .page_count both succeed) but cannot decode — the bytes
+# after the header are garbage, with no SOF/SOS segment. pymupdf.open() on an image
 # is lazy, so the failure only surfaces on the first real page access. This is
 # the exact shape that used to escape as a raw FzErrorLibrary -> HTTP 500.
 UNDECODABLE_JPEG = (
@@ -707,7 +707,7 @@ def test_images_to_pdf_raises_pdferror_for_undecodable_image(tmp_path):
 
 
 def test_redact_pdf_removes_covered_text(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 72), "REMOVE THIS")
     page.insert_text((72, 150), "KEEP THIS")
@@ -720,7 +720,7 @@ def test_redact_pdf_removes_covered_text(tmp_path):
         {"page": 1, "top": 0.05, "right": 0.4, "bottom": 0.85, "left": 0.1},
     ])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     assert "REMOVE THIS" not in text
     assert "KEEP THIS" in text
@@ -728,7 +728,7 @@ def test_redact_pdf_removes_covered_text(tmp_path):
 
 
 def test_redact_pdf_multiple_boxes_same_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 72), "FIRST SECRET")
     page.insert_text((72, 150), "SECOND SECRET")
@@ -743,7 +743,7 @@ def test_redact_pdf_multiple_boxes_same_page(tmp_path):
         {"page": 1, "top": 0.13, "right": 0.35, "bottom": 0.77, "left": 0.1},
     ])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     assert "FIRST SECRET" not in text
     assert "SECOND SECRET" not in text
@@ -752,7 +752,7 @@ def test_redact_pdf_multiple_boxes_same_page(tmp_path):
 
 
 def test_redact_pdf_multiple_pages(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     p1 = doc.new_page(width=595, height=842)
     p1.insert_text((72, 72), "PAGE ONE SECRET")
     p2 = doc.new_page(width=595, height=842)
@@ -768,7 +768,7 @@ def test_redact_pdf_multiple_pages(tmp_path):
         {"page": 2, "top": 0.05, "right": 0.4, "bottom": 0.85, "left": 0.1},
     ])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert "PAGE ONE SECRET" not in result[0].get_text()
     assert "PAGE TWO SECRET" not in result[1].get_text()
     assert "PAGE TWO KEPT" in result[1].get_text()
@@ -784,7 +784,7 @@ def test_redact_pdf_handles_rotated_page(tmp_path):
     step crop_pdf does before set_cropbox). Without it, the redaction lands in
     the wrong place: the marked text survives and unrelated text is destroyed.
     """
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     # Unrotated bottom-left; after a 90 degree rotation this is DISPLAYED top-left.
     page.insert_text((72, 700), "OMEGA SECRET")
@@ -798,7 +798,7 @@ def test_redact_pdf_handles_rotated_page(tmp_path):
     # Work out where "OMEGA SECRET" actually appears on screen. search_for
     # reports unrotated coordinates, so rotation_matrix maps them into the
     # displayed space the user (and the frontend selector) sees.
-    src = fitz.open(str(input_path))
+    src = pymupdf.open(str(input_path))
     src_page = src[0]
     displayed_page = src_page.rect
     hits = src_page.search_for("OMEGA")
@@ -813,7 +813,7 @@ def test_redact_pdf_handles_rotated_page(tmp_path):
     # Invert redact_pdf's own fraction-to-rect arithmetic, so the fractions below
     # are exactly what the UI would send for a box drawn over that visible text.
     pad = 4
-    target = fitz.Rect(displayed.x0 - pad, displayed.y0 - pad, displayed.x1 + pad, displayed.y1 + pad)
+    target = pymupdf.Rect(displayed.x0 - pad, displayed.y0 - pad, displayed.x1 + pad, displayed.y1 + pad)
     fractions = {
         "left": (target.x0 - displayed_page.x0) / displayed_page.width,
         "top": (target.y0 - displayed_page.y0) / displayed_page.height,
@@ -824,7 +824,7 @@ def test_redact_pdf_handles_rotated_page(tmp_path):
     output_path = tmp_path / "redacted.pdf"
     redact_pdf(str(input_path), str(output_path), [{"page": 1, **fractions}])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "OMEGA" not in text, "text under the drawn box survived redaction"
@@ -832,7 +832,7 @@ def test_redact_pdf_handles_rotated_page(tmp_path):
 
 
 def test_redact_pdf_rejects_empty_list(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -844,7 +844,7 @@ def test_redact_pdf_rejects_empty_list(tmp_path):
 
 
 def test_redact_pdf_rejects_out_of_range_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -858,7 +858,7 @@ def test_redact_pdf_rejects_out_of_range_page(tmp_path):
 
 
 def test_redact_pdf_rejects_invalid_fraction(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -872,7 +872,7 @@ def test_redact_pdf_rejects_invalid_fraction(tmp_path):
 
 
 def test_extract_text_runs_returns_text_font_size_and_style(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Plain Text", fontsize=14, fontname="helv")
     page.insert_text((72, 150), "Bold Text", fontsize=12, fontname="hebo")
@@ -893,7 +893,7 @@ def test_extract_text_runs_returns_text_font_size_and_style(tmp_path):
 
 
 def test_extract_text_runs_skips_whitespace_only_spans(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Real Text   ", fontsize=12, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -910,7 +910,7 @@ def test_extract_text_runs_bbox_fractions_are_displayed_space(tmp_path):
     appears (the space the frontend renders click targets in), not raw mediabox
     space — spec finding #2: raw_bbox * page.rotation_matrix maps into displayed
     space."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     # Unrotated top-left; after a 90 degree rotation this is DISPLAYED top-right.
     page.insert_text((72, 72), "ROTATED")
@@ -933,7 +933,7 @@ def test_extract_text_runs_bbox_fractions_are_displayed_space(tmp_path):
 
 
 def test_extract_text_runs_rejects_out_of_range_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -944,7 +944,7 @@ def test_extract_text_runs_rejects_out_of_range_page(tmp_path):
 
 
 def test_edit_pdf_text_edit_replaces_text_and_keeps_surrounding_content(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Hello World", fontsize=14, fontname="helv")
     page.insert_text((72, 150), "Untouched Line", fontsize=14, fontname="helv")
@@ -963,7 +963,7 @@ def test_edit_pdf_text_edit_replaces_text_and_keeps_surrounding_content(tmp_path
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "Hello World" not in text
@@ -974,7 +974,7 @@ def test_edit_pdf_text_edit_replaces_text_and_keeps_surrounding_content(tmp_path
 def test_edit_pdf_text_edit_handles_rotated_page(tmp_path):
     """Same rigor as test_redact_pdf_handles_rotated_page: a run the user could
     SEE and clicked must be the run that actually gets replaced."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 700), "OMEGA ORIGINAL")  # displayed top-left after rotation
     page.insert_text((72, 72), "ALPHA KEEP")        # displayed top-right after rotation
@@ -997,7 +997,7 @@ def test_edit_pdf_text_edit_handles_rotated_page(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "OMEGA ORIGINAL" not in text
@@ -1042,7 +1042,7 @@ def test_edit_pdf_text_edit_works_on_a_rotated_ocred_page(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "That" in text
@@ -1055,7 +1055,7 @@ def test_edit_pdf_text_edit_moves_replacement_to_an_overridden_position(tmp_path
     raw-space segment advance drifts off the wrong axis. Both are exercised
     here: two differently-styled segments, on a 90-degree-rotated page,
     moved well away from the original run's own spot."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 700), "OMEGA ORIGINAL")  # displayed top-left after rotation
     page.insert_text((72, 72), "ALPHA KEEP")        # displayed top-right after rotation
@@ -1082,7 +1082,7 @@ def test_edit_pdf_text_edit_moves_replacement_to_an_overridden_position(tmp_path
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     page2 = result[0]
     rm = page2.rotation_matrix
     d = page2.get_text("dict")
@@ -1095,8 +1095,8 @@ def test_edit_pdf_text_edit_moves_replacement_to_an_overridden_position(tmp_path
 
     omega = next(s for s in spans if s["text"] == "OMEGA ")
     moved = next(s for s in spans if s["text"] == "MOVED")
-    omega_displayed = fitz.Rect(omega["bbox"]) * rm
-    moved_displayed = fitz.Rect(moved["bbox"]) * rm
+    omega_displayed = pymupdf.Rect(omega["bbox"]) * rm
+    moved_displayed = pymupdf.Rect(moved["bbox"]) * rm
 
     # Lands near the target displayed top-left (396.0, 30.6) — offset by the
     # original run's own baseline-to-box-top distance, preserved across the
@@ -1111,7 +1111,7 @@ def test_edit_pdf_text_edit_moves_replacement_to_an_overridden_position(tmp_path
 
     # The untouched run is completely unaffected.
     alpha = next(s for s in spans if s["text"] == "ALPHA KEEP")
-    alpha_displayed = fitz.Rect(alpha["bbox"]) * rm
+    alpha_displayed = pymupdf.Rect(alpha["bbox"]) * rm
     assert alpha_displayed.x0 == pytest.approx(716.71, abs=0.1)
     assert alpha_displayed.y0 == pytest.approx(72.0, abs=0.1)
 
@@ -1121,7 +1121,7 @@ def test_edit_pdf_text_edit_without_position_is_unchanged(tmp_path):
     this is the existing test_edit_pdf_text_edit_replaces_text_and_keeps_surrounding_content
     scenario, re-asserted here specifically to lock in that adding the
     override path did not disturb the no-override path."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Hello World", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1139,7 +1139,7 @@ def test_edit_pdf_text_edit_without_position_is_unchanged(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     d = result[0].get_text("dict")
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1153,7 +1153,7 @@ def test_edit_pdf_text_edit_moves_to_a_non_rotated_position(tmp_path):
     """The simpler, more common case: no page rotation at all. Confirms the
     baseline_offset math degrades correctly to a flush top-left placement
     when the original run's origin already sat flush with its own box."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 100), "Hello World", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1172,7 +1172,7 @@ def test_edit_pdf_text_edit_moves_to_a_non_rotated_position(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     d = result[0].get_text("dict")
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1183,7 +1183,7 @@ def test_edit_pdf_text_edit_moves_to_a_non_rotated_position(tmp_path):
 
 
 def test_edit_pdf_rejects_text_edit_with_only_x_set(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Hello World", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1204,7 +1204,7 @@ def test_edit_pdf_rejects_text_edit_with_only_x_set(tmp_path):
 
 
 def test_edit_pdf_rejects_text_edit_position_out_of_bounds(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Hello World", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1225,7 +1225,7 @@ def test_edit_pdf_rejects_text_edit_position_out_of_bounds(tmp_path):
 
 
 def test_edit_pdf_text_edit_auto_shrinks_when_overflowing(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Hi", fontsize=20, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1244,7 +1244,7 @@ def test_edit_pdf_text_edit_auto_shrinks_when_overflowing(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     d = result[0].get_text("dict")
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1254,7 +1254,7 @@ def test_edit_pdf_text_edit_auto_shrinks_when_overflowing(tmp_path):
 
 
 def test_edit_pdf_text_edit_places_multiple_segments_side_by_side(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "This is the original run text here", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1275,7 +1275,7 @@ def test_edit_pdf_text_edit_places_multiple_segments_side_by_side(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     d = result[0].get_text("dict")
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1290,11 +1290,11 @@ def test_edit_pdf_text_edit_places_multiple_segments_side_by_side(tmp_path):
     # the first's measured width ends (verified empirically: 72.0 -> 107.78).
     assert spans[0]["origin"][1] == spans[1]["origin"][1]
     assert spans[1]["origin"][0] > spans[0]["origin"][0]
-    assert spans[1]["origin"][0] == pytest.approx(72.0 + fitz.get_text_length("Hello ", fontname="helv", fontsize=14), abs=0.5)
+    assert spans[1]["origin"][0] == pytest.approx(72.0 + pymupdf.get_text_length("Hello ", fontname="helv", fontsize=14), abs=0.5)
 
 
 def test_edit_pdf_text_edit_shrinks_all_segments_by_the_same_proportional_factor(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Hi there", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -1319,7 +1319,7 @@ def test_edit_pdf_text_edit_shrinks_all_segments_by_the_same_proportional_factor
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     d = result[0].get_text("dict")
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1332,7 +1332,7 @@ def test_edit_pdf_text_edit_shrinks_all_segments_by_the_same_proportional_factor
 
 
 def test_edit_pdf_stroke_draws_into_content_stream(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1354,7 +1354,7 @@ def test_edit_pdf_stroke_draws_into_content_stream(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     # Strokes are drawn directly into the page content stream (not as an ink
     # annotation) so they participate in the same paint order as
     # shapes/highlights/images/text and correctly respect z-order — PDF
@@ -1378,14 +1378,14 @@ def test_edit_pdf_stroke_draws_into_content_stream(tmp_path):
 
 
 def _stroke_fixture(tmp_path, stroke):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=200, height=200)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
     doc.close()
     output_path = tmp_path / "output.pdf"
     edit_pdf(str(input_path), str(output_path), [stroke], {})
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     pix = result[0].get_pixmap()
     result.close()
     return pix
@@ -1449,7 +1449,7 @@ def test_edit_pdf_stroke_respects_zorder_against_shape(tmp_path):
     # regardless of array order. A stroke drawn first, then covered by a
     # filled rectangle later in the elements array, must now show the
     # rectangle's color (array order respected) — not the stroke on top.
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1478,7 +1478,7 @@ def test_edit_pdf_stroke_respects_zorder_against_shape(tmp_path):
     def sample_pixel(elements):
         output_path = tmp_path / f"output_{len(elements)}_{elements[0]['type']}.pdf"
         edit_pdf(str(input_path), str(output_path), elements, {})
-        result = fitz.open(str(output_path))
+        result = pymupdf.open(str(output_path))
         pix = result[0].get_pixmap()
         width, height = pix.width, pix.height
         result.close()
@@ -1494,7 +1494,7 @@ def test_edit_pdf_stroke_respects_zorder_against_shape(tmp_path):
 
 
 def test_edit_pdf_shape_rectangle_filled_renders_color(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1521,7 +1521,7 @@ def test_edit_pdf_shape_rectangle_filled_renders_color(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     pix = result[0].get_pixmap()
     result.close()
     # Center of the drawn rect: x0=0.1*595=59.5, x1=0.3*595=178.5, y0=0.1*842=84.2, y1=0.2*842=168.4
@@ -1530,7 +1530,7 @@ def test_edit_pdf_shape_rectangle_filled_renders_color(tmp_path):
 
 
 def test_edit_pdf_shape_arrow_does_not_raise_and_draws_pixels(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1557,7 +1557,7 @@ def test_edit_pdf_shape_arrow_does_not_raise_and_draws_pixels(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     pix = result[0].get_pixmap()
     result.close()
     dark_pixels = sum(
@@ -1570,7 +1570,7 @@ def test_edit_pdf_shape_arrow_does_not_raise_and_draws_pixels(tmp_path):
 
 
 def test_edit_pdf_highlight_renders_translucent_overlay(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1584,7 +1584,7 @@ def test_edit_pdf_highlight_renders_translucent_overlay(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     pix = result[0].get_pixmap()
     result.close()
     # top=0.1*842=84.2, left=0.1*595=59.5, right edge=0.3*595=178.5(=595-0.7*595), bottom edge=0.2*842=168.4
@@ -1593,13 +1593,13 @@ def test_edit_pdf_highlight_renders_translucent_overlay(tmp_path):
 
 
 def test_edit_pdf_image_inserts_into_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
     doc.close()
 
-    img_pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 20, 20), False)
+    img_pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 20, 20), False)
     img_pix.set_rect(img_pix.irect, (0, 0, 255))
     img_path = tmp_path / "stamp.png"
     img_pix.save(str(img_path))
@@ -1612,7 +1612,7 @@ def test_edit_pdf_image_inserts_into_page(tmp_path):
         {"stamp": str(img_path)},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     pix = result[0].get_pixmap()
     result.close()
     # center of placed image: x=0.2*595=119, y=0.15*842=126.3
@@ -1621,13 +1621,13 @@ def test_edit_pdf_image_inserts_into_page(tmp_path):
 
 
 def test_edit_pdf_image_stretches_to_exact_non_proportional_box(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
     doc.close()
 
-    img_pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 100, 50), False)  # 2:1 image
+    img_pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 100, 50), False)  # 2:1 image
     img_pix.set_rect(img_pix.irect, (0, 0, 255))
     img_path = tmp_path / "wide.png"
     img_pix.save(str(img_path))
@@ -1643,7 +1643,7 @@ def test_edit_pdf_image_stretches_to_exact_non_proportional_box(tmp_path):
         {"stamp": str(img_path)},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     pix = result[0].get_pixmap()
     result.close()
     # Box: x[59.5,178.5] y[84.2,420.8] (595*0.1..0.3, 842*0.1..0.5). Sample
@@ -1680,7 +1680,7 @@ def test_edit_pdf_markup_elements_handle_rotated_page(tmp_path):
     page's displayed HEIGHT on a 90/270-rotated page). insert_text(rotate=...)
     plus displayed-space layout is what compensates.
     """
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=612, height=792)
     doc[0].set_rotation(90)
     input_path = tmp_path / "rotated.pdf"
@@ -1689,11 +1689,11 @@ def test_edit_pdf_markup_elements_handle_rotated_page(tmp_path):
 
     # A 40x20 image with four distinctly coloured quadrants — a solid or
     # symmetric image would pass even when drawn rotated or mirrored.
-    img_pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 20), False)
-    img_pix.set_rect(fitz.IRect(0, 0, 20, 10), (255, 0, 0))      # top-left red
-    img_pix.set_rect(fitz.IRect(20, 0, 40, 10), (0, 255, 0))     # top-right green
-    img_pix.set_rect(fitz.IRect(0, 10, 20, 20), (0, 0, 255))     # bottom-left blue
-    img_pix.set_rect(fitz.IRect(20, 10, 40, 20), (255, 255, 0))  # bottom-right yellow
+    img_pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 20), False)
+    img_pix.set_rect(pymupdf.IRect(0, 0, 20, 10), (255, 0, 0))      # top-left red
+    img_pix.set_rect(pymupdf.IRect(20, 0, 40, 10), (0, 255, 0))     # top-right green
+    img_pix.set_rect(pymupdf.IRect(0, 10, 20, 20), (0, 0, 255))     # bottom-left blue
+    img_pix.set_rect(pymupdf.IRect(20, 10, 40, 20), (255, 255, 0))  # bottom-right yellow
     img_path = tmp_path / "quadrants.png"
     img_pix.save(str(img_path))
 
@@ -1736,7 +1736,7 @@ def test_edit_pdf_markup_elements_handle_rotated_page(tmp_path):
         {"quad": str(img_path)},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     page = result[0]
     # A rotated page renders into a pixmap of its DISPLAYED size, so pixel
     # (fx * width, fy * height) is exactly the fraction the frontend sent.
@@ -1774,7 +1774,7 @@ def test_edit_pdf_markup_elements_handle_rotated_page(tmp_path):
     # where the image actually sits inside it once insert_image has fitted the
     # 2:1 source into that box. Sampling the four quarter-points of THAT rect
     # proves both the position and the orientation.
-    box = fitz.Rect(
+    box = pymupdf.Rect(
         image_frac["x"] * width,
         image_frac["y"] * height,
         (image_frac["x"] + image_frac["width"]) * width,
@@ -1786,7 +1786,7 @@ def test_edit_pdf_markup_elements_handle_rotated_page(tmp_path):
     else:
         fitted_h, fitted_w = box.height, box.height * source_aspect
     cx, cy = (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
-    fitted = fitz.Rect(cx - fitted_w / 2, cy - fitted_h / 2, cx + fitted_w / 2, cy + fitted_h / 2)
+    fitted = pymupdf.Rect(cx - fitted_w / 2, cy - fitted_h / 2, cx + fitted_w / 2, cy + fitted_h / 2)
 
     def quadrant(fx, fy):
         return pix.pixel(
@@ -1837,7 +1837,7 @@ def test_edit_pdf_markup_elements_handle_rotated_page(tmp_path):
 
 
 def test_edit_pdf_new_text_inserts_at_position(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1859,14 +1859,14 @@ def test_edit_pdf_new_text_inserts_at_position(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "Hello Stamp" in text
 
 
 def test_edit_pdf_new_text_wraps_multiple_lines(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1894,7 +1894,7 @@ def test_edit_pdf_new_text_wraps_multiple_lines(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     line_count = len([l for l in text.split("\n") if l.strip()])
@@ -1904,7 +1904,7 @@ def test_edit_pdf_new_text_wraps_multiple_lines(tmp_path):
 
 
 def test_edit_pdf_new_text_font_family_bold_italic(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1926,7 +1926,7 @@ def test_edit_pdf_new_text_font_family_bold_italic(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     d = result[0].get_text("dict")
     result.close()
     spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1937,7 +1937,7 @@ def test_edit_pdf_new_text_font_family_bold_italic(tmp_path):
 
 
 def test_edit_pdf_new_text_underline_draws_line_per_line(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1959,7 +1959,7 @@ def test_edit_pdf_new_text_underline_draws_line_per_line(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     drawings = result[0].get_drawings()
     result.close()
     assert len(drawings) == 1
@@ -1967,7 +1967,7 @@ def test_edit_pdf_new_text_underline_draws_line_per_line(tmp_path):
 
 
 def test_edit_pdf_new_text_alignment_positions_text(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1984,7 +1984,7 @@ def test_edit_pdf_new_text_alignment_positions_text(tmp_path):
     def origin_x(align):
         out = tmp_path / f"{align}.pdf"
         edit_pdf(str(input_path), str(out), [{**base_el, "align": align}], {})
-        doc2 = fitz.open(str(out))
+        doc2 = pymupdf.open(str(out))
         d = doc2[0].get_text("dict")
         doc2.close()
         spans = [s for b in d["blocks"] for l in b.get("lines", []) for s in l["spans"]]
@@ -1997,7 +1997,7 @@ def test_edit_pdf_new_text_alignment_positions_text(tmp_path):
 
 
 def test_edit_pdf_rejects_new_text_empty_text(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2021,7 +2021,7 @@ def test_edit_pdf_rejects_new_text_empty_text(tmp_path):
 
 
 def test_edit_pdf_rejects_new_text_invalid_color(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2045,7 +2045,7 @@ def test_edit_pdf_rejects_new_text_invalid_color(tmp_path):
 
 
 def test_edit_pdf_rejects_new_text_unknown_family(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2069,7 +2069,7 @@ def test_edit_pdf_rejects_new_text_unknown_family(tmp_path):
 
 
 def test_edit_pdf_rejects_new_text_unknown_align(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2093,7 +2093,7 @@ def test_edit_pdf_rejects_new_text_unknown_align(tmp_path):
 
 
 def test_edit_pdf_rejects_new_text_out_of_bounds_rect(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2117,7 +2117,7 @@ def test_edit_pdf_rejects_new_text_out_of_bounds_rect(tmp_path):
 
 
 def test_edit_pdf_mixed_elements_all_apply_together(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Original", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -2139,7 +2139,7 @@ def test_edit_pdf_mixed_elements_all_apply_together(tmp_path):
         {},
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     annots_and_shapes_present = result[0].get_pixmap() is not None  # rendered without error
     result.close()
@@ -2149,7 +2149,7 @@ def test_edit_pdf_mixed_elements_all_apply_together(tmp_path):
 
 
 def test_edit_pdf_rejects_empty_elements(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2161,7 +2161,7 @@ def test_edit_pdf_rejects_empty_elements(tmp_path):
 
 
 def test_edit_pdf_rejects_out_of_range_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2178,7 +2178,7 @@ def test_edit_pdf_rejects_out_of_range_page(tmp_path):
 
 
 def test_edit_pdf_rejects_invalid_run_index(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Only Run", fontsize=14, fontname="helv")
     input_path = tmp_path / "input.pdf"
@@ -2199,7 +2199,7 @@ def test_edit_pdf_rejects_invalid_run_index(tmp_path):
 
 
 def test_edit_pdf_rejects_unresolvable_image_file_id(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2216,26 +2216,26 @@ def test_edit_pdf_rejects_unresolvable_image_file_id(tmp_path):
 
 
 def test_extract_form_fields_returns_text_checkbox_and_combobox(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
 
-    text_widget = fitz.Widget()
+    text_widget = pymupdf.Widget()
     text_widget.field_name = "full_name"
     text_widget.field_label = "Full Name"
-    text_widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    text_widget.rect = fitz.Rect(72, 100, 300, 120)
+    text_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    text_widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(text_widget)
 
-    checkbox_widget = fitz.Widget()
+    checkbox_widget = pymupdf.Widget()
     checkbox_widget.field_name = "agree"
-    checkbox_widget.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX
-    checkbox_widget.rect = fitz.Rect(72, 140, 90, 158)
+    checkbox_widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+    checkbox_widget.rect = pymupdf.Rect(72, 140, 90, 158)
     page.add_widget(checkbox_widget)
 
-    combo_widget = fitz.Widget()
+    combo_widget = pymupdf.Widget()
     combo_widget.field_name = "country"
-    combo_widget.field_type = fitz.PDF_WIDGET_TYPE_COMBOBOX
-    combo_widget.rect = fitz.Rect(72, 180, 250, 200)
+    combo_widget.field_type = pymupdf.PDF_WIDGET_TYPE_COMBOBOX
+    combo_widget.rect = pymupdf.Rect(72, 180, 250, 200)
     combo_widget.choice_values = ["USA", "Canada", "Mexico"]
     page.add_widget(combo_widget)
 
@@ -2261,12 +2261,12 @@ def test_extract_form_fields_returns_text_checkbox_and_combobox(tmp_path):
 
 
 def test_extract_form_fields_label_falls_back_to_field_name(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "raw_internal_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2278,12 +2278,12 @@ def test_extract_form_fields_label_falls_back_to_field_name(tmp_path):
 
 
 def test_extract_form_fields_checkbox_reports_checked_state(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "agree"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX
-    widget.rect = fitz.Rect(72, 140, 90, 158)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+    widget.rect = pymupdf.Rect(72, 140, 90, 158)
     widget.field_value = True
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
@@ -2301,13 +2301,13 @@ def test_extract_form_fields_bbox_fractions_are_displayed_space(tmp_path):
     verified empirically: widget.rect * page.rotation_matrix is the mapping
     that matches where a visibly-filled test widget actually rendered.
     """
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "test_field"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
     # Unrotated top-left; after a 90 degree rotation this is DISPLAYED top-right.
-    widget.rect = fitz.Rect(72, 72, 300, 100)
+    widget.rect = pymupdf.Rect(72, 72, 300, 100)
     page.add_widget(widget)
     page.set_rotation(90)
     input_path = tmp_path / "rotated.pdf"
@@ -2328,19 +2328,19 @@ def test_extract_form_fields_bbox_fractions_are_displayed_space(tmp_path):
 
 
 def test_extract_form_fields_skips_unsupported_types(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
 
-    text_widget = fitz.Widget()
+    text_widget = pymupdf.Widget()
     text_widget.field_name = "full_name"
-    text_widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    text_widget.rect = fitz.Rect(72, 100, 300, 120)
+    text_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    text_widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(text_widget)
 
-    listbox_widget = fitz.Widget()
+    listbox_widget = pymupdf.Widget()
     listbox_widget.field_name = "options"
-    listbox_widget.field_type = fitz.PDF_WIDGET_TYPE_LISTBOX
-    listbox_widget.rect = fitz.Rect(72, 220, 250, 260)
+    listbox_widget.field_type = pymupdf.PDF_WIDGET_TYPE_LISTBOX
+    listbox_widget.rect = pymupdf.Rect(72, 220, 250, 260)
     listbox_widget.choice_values = ["A", "B", "C"]
     page.add_widget(listbox_widget)
 
@@ -2359,7 +2359,7 @@ def test_extract_form_fields_skips_unsupported_types(tmp_path):
 
 
 def test_extract_form_fields_no_fields_returns_empty_list(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "no_fields.pdf"
     doc.save(str(input_path))
@@ -2371,12 +2371,12 @@ def test_extract_form_fields_no_fields_returns_empty_list(tmp_path):
 
 
 def test_fill_form_sets_text_field_value(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "full_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2385,7 +2385,7 @@ def test_fill_form_sets_text_field_value(tmp_path):
     output_path = tmp_path / "filled.pdf"
     fill_form(str(input_path), str(output_path), [{"page": 1, "index": 0, "value": "Jane Doe"}])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "Jane Doe" in text
@@ -2399,13 +2399,13 @@ def test_fill_form_clears_prefilled_text_field(tmp_path):
     stale /V (and therefore the stale appearance stream) in place. fill_form
     must clear /V explicitly for this case.
     """
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "full_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
     widget.field_value = "PREFILLED"
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2414,7 +2414,7 @@ def test_fill_form_clears_prefilled_text_field(tmp_path):
     output_path = tmp_path / "cleared.pdf"
     fill_form(str(input_path), str(output_path), [{"page": 1, "index": 0, "value": ""}])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     page_text = result[0].get_text()
     full_text = "".join(p.get_text() for p in result)
     result.close()
@@ -2435,20 +2435,20 @@ def test_fill_form_sets_checkbox_value(tmp_path):
     """
 
     def build_and_fill(value):
-        doc = fitz.open()
+        doc = pymupdf.open()
         page = doc.new_page(width=595, height=842)
-        widget = fitz.Widget()
+        widget = pymupdf.Widget()
         widget.field_name = "agree"
-        widget.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX
-        widget.rect = fitz.Rect(72, 140, 90, 158)
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+        widget.rect = pymupdf.Rect(72, 140, 90, 158)
         page.add_widget(widget)
         input_path = tmp_path / f"form_{value}.pdf"
         doc.save(str(input_path))
         doc.close()
         output_path = tmp_path / f"filled_{value}.pdf"
         fill_form(str(input_path), str(output_path), [{"page": 1, "index": 0, "value": value}])
-        result = fitz.open(str(output_path))
-        pix = result[0].get_pixmap(clip=fitz.Rect(72, 140, 90, 158))
+        result = pymupdf.open(str(output_path))
+        pix = result[0].get_pixmap(clip=pymupdf.Rect(72, 140, 90, 158))
         samples = pix.samples
         result.close()
         return samples
@@ -2460,12 +2460,12 @@ def test_fill_form_sets_checkbox_value(tmp_path):
 
 
 def test_fill_form_sets_combobox_value(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "country"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_COMBOBOX
-    widget.rect = fitz.Rect(72, 180, 250, 200)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_COMBOBOX
+    widget.rect = pymupdf.Rect(72, 180, 250, 200)
     widget.choice_values = ["USA", "Canada", "Mexico"]
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
@@ -2475,19 +2475,19 @@ def test_fill_form_sets_combobox_value(tmp_path):
     output_path = tmp_path / "filled.pdf"
     fill_form(str(input_path), str(output_path), [{"page": 1, "index": 0, "value": "Canada"}])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     text = result[0].get_text()
     result.close()
     assert "Canada" in text
 
 
 def test_fill_form_flattens_the_output(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "full_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2496,25 +2496,25 @@ def test_fill_form_flattens_the_output(tmp_path):
     output_path = tmp_path / "filled.pdf"
     fill_form(str(input_path), str(output_path), [{"page": 1, "index": 0, "value": "Jane Doe"}])
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert result.is_form_pdf is False
     assert len(list(result[0].widgets())) == 0
     result.close()
 
 
 def test_fill_form_multiple_fields_across_pages(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page1 = doc.new_page(width=595, height=842)
-    w1 = fitz.Widget()
+    w1 = pymupdf.Widget()
     w1.field_name = "page1_field"
-    w1.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    w1.rect = fitz.Rect(72, 100, 300, 120)
+    w1.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    w1.rect = pymupdf.Rect(72, 100, 300, 120)
     page1.add_widget(w1)
     page2 = doc.new_page(width=595, height=842)
-    w2 = fitz.Widget()
+    w2 = pymupdf.Widget()
     w2.field_name = "page2_field"
-    w2.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    w2.rect = fitz.Rect(72, 100, 300, 120)
+    w2.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    w2.rect = pymupdf.Rect(72, 100, 300, 120)
     page2.add_widget(w2)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2530,14 +2530,14 @@ def test_fill_form_multiple_fields_across_pages(tmp_path):
         ],
     )
 
-    result = fitz.open(str(output_path))
+    result = pymupdf.open(str(output_path))
     assert "Page One Value" in result[0].get_text()
     assert "Page Two Value" in result[1].get_text()
     result.close()
 
 
 def test_fill_form_rejects_empty_values(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2549,7 +2549,7 @@ def test_fill_form_rejects_empty_values(tmp_path):
 
 
 def test_fill_form_rejects_out_of_range_page(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2561,12 +2561,12 @@ def test_fill_form_rejects_out_of_range_page(tmp_path):
 
 
 def test_fill_form_rejects_out_of_range_index(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "full_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     input_path = tmp_path / "form.pdf"
     doc.save(str(input_path))
@@ -2578,13 +2578,13 @@ def test_fill_form_rejects_out_of_range_index(tmp_path):
 
 
 def test_pdf_to_markdown_zip_contains_markdown_and_extracted_image(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 72), "My Heading", fontsize=24)
     page.insert_text((72, 120), "A paragraph of body text follows here.", fontsize=12)
-    img_pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40), False)
+    img_pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), False)
     img_pix.set_rect(img_pix.irect, (255, 0, 0))
-    page.insert_image(fitz.Rect(72, 400, 172, 500), pixmap=img_pix)
+    page.insert_image(pymupdf.Rect(72, 400, 172, 500), pixmap=img_pix)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
     doc.close()
@@ -2605,13 +2605,13 @@ def test_pdf_to_markdown_zip_contains_markdown_and_extracted_image(tmp_path):
 
 
 def _pdf_with_images(path, count=1):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 60), "A heading above the pictures", fontsize=18)
     for i in range(count):
-        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40), False)
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), False)
         pix.set_rect(pix.irect, (255, 40 * i, 0))
-        page.insert_image(fitz.Rect(72, 120 + 140 * i, 272, 240 + 140 * i), pixmap=pix)
+        page.insert_image(pymupdf.Rect(72, 120 + 140 * i, 272, 240 + 140 * i), pixmap=pix)
     doc.save(str(path))
     doc.close()
 
@@ -2669,7 +2669,7 @@ def test_pdf_to_markdown_zip_keeps_every_image_in_order(tmp_path):
 
 
 def test_pdf_to_markdown_zip_for_a_document_without_images_is_just_the_markdown(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842).insert_text((72, 72), "Only text here")
     input_path = tmp_path / "text.pdf"
     doc.save(str(input_path))
@@ -2682,11 +2682,11 @@ def test_pdf_to_markdown_zip_for_a_document_without_images_is_just_the_markdown(
 
 
 def test_pdf_to_markdown_zip_rewrites_image_paths_as_relative(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    img_pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 40, 40), False)
+    img_pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 40), False)
     img_pix.set_rect(img_pix.irect, (255, 0, 0))
-    page.insert_image(fitz.Rect(72, 400, 172, 500), pixmap=img_pix)
+    page.insert_image(pymupdf.Rect(72, 400, 172, 500), pixmap=img_pix)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
     doc.close()
@@ -2714,18 +2714,18 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
     clip, verified this session."""
     import io
 
-    import fitz
+    import pymupdf
     from PIL import Image
 
     sentence_block = (
         "This is a longer paragraph of text used to verify automatic page "
         "orientation detection. " * 6
     )
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
-    page.insert_textbox(fitz.Rect(72, 72, 540, 720), sentence_block, fontsize=12)
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 720), sentence_block, fontsize=12)
     zoom = 300 / 72
-    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
     png_bytes = pix.tobytes("png")
     doc.close()
 
@@ -2734,7 +2734,7 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
     buf = io.BytesIO()
     rotated.save(buf, format="PNG")
 
-    out = fitz.open()
+    out = pymupdf.open()
     out_page = out.new_page(width=792, height=612)
     out_page.insert_image(out_page.rect, stream=buf.getvalue())
     input_path = tmp_path / "sideways_input.pdf"
@@ -2766,14 +2766,14 @@ def test_pdf_to_markdown_zip_keeps_the_text_of_a_page_the_ocr_tool_turned_uprigh
 def test_get_page_size_returns_the_displayed_size_including_rotation(tmp_path):
     from app.core.pdf_ops import get_page_size
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     path = tmp_path / "a.pdf"
     doc.save(str(path))
     doc.close()
     assert get_page_size(str(path), 1) == (595.0, 842.0)
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.set_rotation(90)
     rotated = tmp_path / "r.pdf"
@@ -2785,7 +2785,7 @@ def test_get_page_size_returns_the_displayed_size_including_rotation(tmp_path):
 def test_get_page_size_rejects_a_missing_page(tmp_path):
     from app.core.pdf_ops import get_page_size
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page()
     path = tmp_path / "a.pdf"
     doc.save(str(path))
@@ -2799,7 +2799,7 @@ def _seg(text="x", family="helvetica", bold=False, italic=False, size=12):
 
 
 def _one_run_pdf(tmp_path, text="First line of text", size=14):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), text, fontname="helv", fontsize=size)
     path = tmp_path / "in.pdf"
@@ -2816,7 +2816,7 @@ def test_text_edit_final_sizes_leaves_text_that_fits_untouched():
 def test_text_edit_final_sizes_shrinks_every_segment_by_the_same_factor():
     from app.core.pdf_ops import text_edit_final_sizes
     segs = [_seg("A" * 20, size=20), _seg("B" * 20, size=10, bold=True)]
-    total = sum(fitz.get_text_length(s["text"], fontname=n, fontsize=s["size"])
+    total = sum(pymupdf.get_text_length(s["text"], fontname=n, fontsize=s["size"])
                 for s, n in zip(segs, ("helv", "hebo")))
     sizes = text_edit_final_sizes(segs, original_width=total / 2)
     assert sizes[0] == pytest.approx(10) and sizes[1] == pytest.approx(6)  # x0.5 (the floor), 6pt minimum
@@ -2845,7 +2845,7 @@ def test_text_edit_final_sizes_matches_what_the_export_actually_draws(tmp_path):
     expected = text_edit_final_sizes(segs, original_width)[0]
     out = tmp_path / "out.pdf"
     edit_pdf(str(src), str(out), [{"page": 1, "type": "text_edit", "run_index": 0, "segments": segs}], {})
-    doc = fitz.open(str(out))
+    doc = pymupdf.open(str(out))
     spans = [s for b in doc[0].get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
     doc.close()
     assert spans[0]["size"] == pytest.approx(expected, abs=0.1)
@@ -2906,7 +2906,7 @@ def _new_text(**over):
 
 
 def _export(tmp_path, elements, rotation=0, size=(595, 842)):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=size[0], height=size[1])
     if rotation:
         page.set_rotation(rotation)
@@ -2915,7 +2915,7 @@ def _export(tmp_path, elements, rotation=0, size=(595, 842)):
     doc.close()
     out = tmp_path / "out.pdf"
     edit_pdf(str(input_path), str(out), elements, {})
-    return fitz.open(str(out))
+    return pymupdf.open(str(out))
 
 
 def _spans(page):
@@ -2937,8 +2937,8 @@ def test_moved_resized_box_keeps_every_line_inside_the_box(tmp_path):
     page = doc[0]
     got = "".join(page.get_text().split())
     assert got == "".join(text.split())
-    box = fitz.Rect(el["x"] * W, el["y"] * H, (el["x"] + el["width"]) * W, el["y"] * H + lay["height"])
-    raw = page.get_text("rawdict", flags=fitz.TEXT_ACCURATE_BBOXES)
+    box = pymupdf.Rect(el["x"] * W, el["y"] * H, (el["x"] + el["width"]) * W, el["y"] * H + lay["height"])
+    raw = page.get_text("rawdict", flags=pymupdf.TEXT_ACCURATE_BBOXES)
     n = 0
     for b in raw["blocks"]:
         for l in b.get("lines", []):
@@ -2947,7 +2947,7 @@ def test_moved_resized_box_keeps_every_line_inside_the_box(tmp_path):
                     if not ch["c"].strip():
                         continue
                     n += 1
-                    bb = fitz.Rect(ch["bbox"])
+                    bb = pymupdf.Rect(ch["bbox"])
                     assert bb.x0 >= box.x0 - 0.5 and bb.x1 <= box.x1 + 0.5
                     assert bb.y0 >= box.y0 - 0.5 and bb.y1 <= box.y1 + 0.5
     assert n == len("".join(text.split()))
@@ -3068,7 +3068,7 @@ def test_new_text_background_and_border_drawn(tmp_path):
     el = _new_text(text="Boxed", background_color="#ffee00", border_color="#112233", border_width=2)
     W, H = 595, 842
     lay = _layout_for(el, W, H)
-    box = fitz.Rect(el["x"] * W, el["y"] * H, (el["x"] + el["width"]) * W, el["y"] * H + lay["height"])
+    box = pymupdf.Rect(el["x"] * W, el["y"] * H, (el["x"] + el["width"]) * W, el["y"] * H + lay["height"])
     doc = _export(tmp_path, [el])
     page = doc[0]
     drawings = page.get_drawings()
@@ -3078,7 +3078,7 @@ def test_new_text_background_and_border_drawn(tmp_path):
                and abs(d["color"][2] - 0x33 / 255) < 0.01]
     assert fills and strokes
     for d, extra in ((fills[0], 0.0), (strokes[0], 1.0)):  # stroke bbox adds half the line width
-        r = fitz.Rect(d["rect"])
+        r = pymupdf.Rect(d["rect"])
         tol = 0.5 + extra
         assert abs(r.x0 - box.x0) <= tol and abs(r.y0 - box.y0) <= tol
         assert abs(r.x1 - box.x1) <= tol and abs(r.y1 - box.y1) <= tol
@@ -3095,12 +3095,12 @@ def test_new_text_on_rotated_page_lands_in_displayed_box(tmp_path):
     page = doc[0]
     dW, dH = page.rect.width, page.rect.height
     lay = _layout_for(el, dW, dH)
-    box = fitz.Rect(el["x"] * dW, el["y"] * dH, (el["x"] + el["width"]) * dW, el["y"] * dH + lay["height"])
+    box = pymupdf.Rect(el["x"] * dW, el["y"] * dH, (el["x"] + el["width"]) * dW, el["y"] * dH + lay["height"])
     assert "Rotated hello world" in " ".join(page.get_text().split())
     spans = _spans(page)
     assert spans
     for sp in spans:
-        bb = fitz.Rect(sp["bbox"]) * page.rotation_matrix
+        bb = pymupdf.Rect(sp["bbox"]) * page.rotation_matrix
         bb.normalize()
         assert bb.x0 >= box.x0 - 0.5 and bb.x1 <= box.x1 + 0.5
         assert bb.y0 >= box.y0 - 0.5 and bb.y1 <= box.y1 + 0.5
@@ -3121,7 +3121,7 @@ def test_new_text_export_survives_a_font_subsetting_failure(tmp_path, monkeypatc
     def boom(self, *args, **kwargs):
         raise RuntimeError("subsetter failed")
 
-    monkeypatch.setattr(fitz.Document, "subset_fonts", boom)
+    monkeypatch.setattr(pymupdf.Document, "subset_fonts", boom)
     doc = _export(tmp_path, [_new_text(text="Still here")])
     assert "Still here" in doc[0].get_text()
     doc.close()
@@ -3133,14 +3133,14 @@ def test_new_text_fonts_are_subset_only_without_form_fields(tmp_path, monkeypatc
     # subsetting it would leave later form filling with missing glyphs, so a
     # PDF with form fields keeps its full fonts.
     calls = []
-    monkeypatch.setattr(fitz.Document, "subset_fonts", lambda self, *a, **k: calls.append(1))
-    doc = fitz.open()
+    monkeypatch.setattr(pymupdf.Document, "subset_fonts", lambda self, *a, **k: calls.append(1))
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     if with_form:
-        widget = fitz.Widget()
+        widget = pymupdf.Widget()
         widget.field_name = "full_name"
-        widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-        widget.rect = fitz.Rect(72, 600, 300, 620)
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.rect = pymupdf.Rect(72, 600, 300, 620)
         page.add_widget(widget)
     input_path = tmp_path / "in.pdf"
     doc.save(str(input_path))
@@ -3148,7 +3148,7 @@ def test_new_text_fonts_are_subset_only_without_form_fields(tmp_path, monkeypatc
     out = tmp_path / "out.pdf"
     edit_pdf(str(input_path), str(out), [_new_text(text="Hello")], {})
     assert len(calls) == (0 if with_form else 1)
-    result = fitz.open(str(out))
+    result = pymupdf.open(str(out))
     assert "Hello" in result[0].get_text()
     assert bool(result.is_form_pdf) == with_form
     result.close()
@@ -3159,8 +3159,8 @@ def test_new_text_fonts_are_not_subset_when_the_acroform_keeps_default_resources
     # is_form_pdf is then falsy, yet the /DR fonts can still be shared, so
     # subsetting is skipped too.
     calls = []
-    monkeypatch.setattr(fitz.Document, "subset_fonts", lambda self, *a, **k: calls.append(1))
-    doc = fitz.open()
+    monkeypatch.setattr(pymupdf.Document, "subset_fonts", lambda self, *a, **k: calls.append(1))
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     acro = doc.get_new_xref()
     doc.update_object(
@@ -3170,12 +3170,12 @@ def test_new_text_fonts_are_not_subset_when_the_acroform_keeps_default_resources
     input_path = tmp_path / "in.pdf"
     doc.save(str(input_path))
     doc.close()
-    check = fitz.open(str(input_path))
+    check = pymupdf.open(str(input_path))
     assert not check.is_form_pdf
     check.close()
     out = tmp_path / "out.pdf"
     edit_pdf(str(input_path), str(out), [_new_text(text="Hello")], {})
     assert calls == []
-    result = fitz.open(str(out))
+    result = pymupdf.open(str(out))
     assert "Hello" in result[0].get_text()
     result.close()

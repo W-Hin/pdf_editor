@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 from fastapi.testclient import TestClient
 
 from web.backend.main import app
@@ -7,7 +7,7 @@ client = TestClient(app)
 
 
 def _make_pdf_bytes(num_pages=2):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(num_pages):
         page = doc.new_page()
         page.insert_text((72, 72), f"Page {i + 1}")
@@ -82,7 +82,7 @@ def test_thumbnail_default_max_size_is_220():
 
     response = client.get(f"/api/files/{upload['id']}/pages/1/thumbnail")
 
-    pix = fitz.Pixmap(response.content)
+    pix = pymupdf.Pixmap(response.content)
     # Off-by-one is possible from floating-point rounding in the render
     # pipeline's scale computation — assert closeness, not exact equality.
     assert abs(max(pix.width, pix.height) - 220) <= 1
@@ -97,7 +97,7 @@ def test_thumbnail_respects_custom_max_size():
     response = client.get(f"/api/files/{upload['id']}/pages/1/thumbnail?max_size=700")
 
     assert response.status_code == 200
-    pix = fitz.Pixmap(response.content)
+    pix = pymupdf.Pixmap(response.content)
     assert abs(max(pix.width, pix.height) - 700) <= 1
 
 

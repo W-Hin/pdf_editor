@@ -4,7 +4,7 @@ import re
 import zipfile
 from pathlib import Path
 
-import fitz
+import pymupdf
 import pymupdf4llm
 
 from app.core.errors import PDFError
@@ -14,13 +14,13 @@ from app.core.text_layout import (
 )
 
 
-def open_pdf(path: str) -> fitz.Document:
+def open_pdf(path: str) -> pymupdf.Document:
     p = Path(path)
     if not p.exists():
         raise PDFError(f"File not found: {path}")
     try:
-        doc = fitz.open(path)
-        # Reading is_encrypted inside the try on purpose: fitz.open() on an image
+        doc = pymupdf.open(path)
+        # Reading is_encrypted inside the try on purpose: pymupdf.open() on an image
         # container is lazy, so the first real property access is where a corrupt
         # file's decode failure can actually surface.
         if doc.is_encrypted:
@@ -67,7 +67,7 @@ def get_page_size(path: str, page_number: int) -> tuple[float, float]:
 def merge_pdfs(input_paths: list[str], output_path: str) -> None:
     if len(input_paths) < 2:
         raise PDFError("Select at least two PDF files to merge.")
-    result = fitz.open()
+    result = pymupdf.open()
     try:
         for path in input_paths:
             doc = open_pdf(path)
@@ -89,7 +89,7 @@ def extract_pages(input_path: str, page_numbers: list[int], output_path: str) ->
         for n in page_numbers:
             if n < 1 or n > doc.page_count:
                 raise PDFError(f"Page {n} does not exist in this document ({doc.page_count} pages).")
-        result = fitz.open()
+        result = pymupdf.open()
         try:
             for n in page_numbers:
                 result.insert_pdf(doc, from_page=n - 1, to_page=n - 1)
@@ -172,9 +172,9 @@ def add_watermark(
             # insert_textbox() did — a deliberate, documented change (see this
             # plan's Global Constraints), matching the existing single-line text
             # field.
-            width = fitz.get_text_length(text, fontname="helv", fontsize=font_size)
-            center = fitz.Point(page.rect.width / 2, page.rect.height / 2)
-            origin = fitz.Point(center.x - width / 2, center.y + font_size / 3)
+            width = pymupdf.get_text_length(text, fontname="helv", fontsize=font_size)
+            center = pymupdf.Point(page.rect.width / 2, page.rect.height / 2)
+            origin = pymupdf.Point(center.x - width / 2, center.y + font_size / 3)
             page.insert_text(
                 origin,
                 text,
@@ -182,7 +182,7 @@ def add_watermark(
                 fontname="helv",
                 color=rgb,
                 fill_opacity=opacity,
-                morph=(center, fitz.Matrix(rotate)),
+                morph=(center, pymupdf.Matrix(rotate)),
             )
         doc.save(output_path)
     finally:
@@ -199,7 +199,7 @@ def crop_pdf(input_path: str, output_path: str, top: float, right: float, bottom
     try:
         for page in doc:
             rect = page.rect
-            new_rect = fitz.Rect(
+            new_rect = pymupdf.Rect(
                 rect.x0 + left * rect.width,
                 rect.y0 + top * rect.height,
                 rect.x1 - right * rect.width,
@@ -218,12 +218,12 @@ def crop_pdf(input_path: str, output_path: str, top: float, right: float, bottom
 
 
 _PAGE_NUMBER_ALIGN = {
-    "bottom-left": fitz.TEXT_ALIGN_LEFT,
-    "bottom-center": fitz.TEXT_ALIGN_CENTER,
-    "bottom-right": fitz.TEXT_ALIGN_RIGHT,
-    "top-left": fitz.TEXT_ALIGN_LEFT,
-    "top-center": fitz.TEXT_ALIGN_CENTER,
-    "top-right": fitz.TEXT_ALIGN_RIGHT,
+    "bottom-left": pymupdf.TEXT_ALIGN_LEFT,
+    "bottom-center": pymupdf.TEXT_ALIGN_CENTER,
+    "bottom-right": pymupdf.TEXT_ALIGN_RIGHT,
+    "top-left": pymupdf.TEXT_ALIGN_LEFT,
+    "top-center": pymupdf.TEXT_ALIGN_CENTER,
+    "top-right": pymupdf.TEXT_ALIGN_RIGHT,
 }
 
 _PAGE_NUMBER_FORMATS = {"number", "number-of-total", "page-x-of-y"}
@@ -251,14 +251,14 @@ def add_page_numbers(input_path: str, output_path: str, position: str, format: s
         for i, page in enumerate(doc, start=1):
             rect = page.rect
             if position.startswith("bottom"):
-                band = fitz.Rect(
+                band = pymupdf.Rect(
                     rect.x0 + _PAGE_NUMBER_MARGIN,
                     rect.y1 - _PAGE_NUMBER_MARGIN - _PAGE_NUMBER_BAND_HEIGHT,
                     rect.x1 - _PAGE_NUMBER_MARGIN,
                     rect.y1 - _PAGE_NUMBER_MARGIN,
                 )
             else:
-                band = fitz.Rect(
+                band = pymupdf.Rect(
                     rect.x0 + _PAGE_NUMBER_MARGIN,
                     rect.y0 + _PAGE_NUMBER_MARGIN,
                     rect.x1 - _PAGE_NUMBER_MARGIN,
@@ -290,11 +290,11 @@ def compress_pdf(input_path: str, output_path: str, image_quality: int = 60) -> 
                 xref = img[0]
                 pix = None
                 try:
-                    pix = fitz.Pixmap(doc, xref)
+                    pix = pymupdf.Pixmap(doc, xref)
                     if pix.colorspace and pix.colorspace.n >= 4:
-                        pix = fitz.Pixmap(fitz.csRGB, pix)
+                        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
                     if pix.alpha:
-                        pix = fitz.Pixmap(pix, 0)
+                        pix = pymupdf.Pixmap(pix, 0)
                     jpeg_bytes = pix.tobytes("jpeg", jpg_quality=image_quality)
                     page.replace_image(xref, stream=jpeg_bytes)
                 except Exception:
@@ -327,7 +327,7 @@ def render_page_thumbnail(input_path: str, page_number: int, max_size: int = 100
             page = doc[page_number - 1]
             rect = page.rect
             scale = max_size / max(rect.width, rect.height)
-            matrix = fitz.Matrix(scale, scale)
+            matrix = pymupdf.Matrix(scale, scale)
             pix = page.get_pixmap(matrix=matrix)
         except Exception as exc:
             raise PDFError(f"Could not render a preview of '{Path(input_path).name}'.") from exc
@@ -380,7 +380,7 @@ def render_to_images(
         out_dir.mkdir(parents=True, exist_ok=True)
         stem = Path(input_path).stem
         zoom = dpi / 72
-        matrix = fitz.Matrix(zoom, zoom)
+        matrix = pymupdf.Matrix(zoom, zoom)
         output_paths = []
         for i, page in enumerate(doc, start=1):
             pix = page.get_pixmap(matrix=matrix)
@@ -397,7 +397,7 @@ def images_to_pdf(image_paths: list[str], output_path: str, fit_mode: str) -> No
         raise PDFError(f"Unknown fit mode: {fit_mode}")
     if not image_paths:
         raise PDFError("Select at least one image.")
-    result = fitz.open()
+    result = pymupdf.open()
     try:
         for path in image_paths:
             doc = open_pdf(path)
@@ -431,7 +431,7 @@ def images_to_pdf(image_paths: list[str], output_path: str, fit_mode: str) -> No
             x0 = (page_w - target_w) / 2
             y0 = (page_h - target_h) / 2
             try:
-                page.insert_image(fitz.Rect(x0, y0, x0 + target_w, y0 + target_h), filename=path)
+                page.insert_image(pymupdf.Rect(x0, y0, x0 + target_w, y0 + target_h), filename=path)
             except Exception as exc:
                 raise PDFError(f"Could not insert image '{Path(path).name}' into the PDF.") from exc
         result.save(output_path)
@@ -459,7 +459,7 @@ def redact_pdf(input_path: str, output_path: str, redactions: list[dict]) -> Non
         for r in redactions:
             page = doc[r["page"] - 1]
             rect = page.rect
-            redact_rect = fitz.Rect(
+            redact_rect = pymupdf.Rect(
                 rect.x0 + r["left"] * rect.width,
                 rect.y0 + r["top"] * rect.height,
                 rect.x1 - r["right"] * rect.width,
@@ -480,14 +480,14 @@ def redact_pdf(input_path: str, output_path: str, redactions: list[dict]) -> Non
         doc.close()
 
 
-def _page_text_spans(page: fitz.Page) -> list[dict]:
+def _page_text_spans(page: pymupdf.Page) -> list[dict]:
     """Raw PyMuPDF span dicts for a page, in document order, whitespace-only
     spans skipped. Coordinates in each span's "bbox"/"origin" are in unrotated
     mediabox space — the space add_redact_annot/insert_text/set_cropbox all
     expect. edit_pdf (Task 3) reuses this exact function so a run_index from
     extract_text_runs always refers to the same span here.
 
-    clip=fitz.INFINITE_RECT() for the same reason compare_pdf.py's
+    clip=pymupdf.INFINITE_RECT() for the same reason compare_pdf.py's
     extract_page_texts and pdf_to_office.py's pdf_to_pptx need it: PyMuPDF's
     default text-extraction clip excludes a rotated OCR'd page's invisible
     text layer entirely (verified empirically — 0 spans with the default
@@ -496,7 +496,7 @@ def _page_text_spans(page: fitz.Page) -> list[dict]:
     page undetectable and unclickable in Edit PDF's text-edit tool.
     """
     spans = []
-    for block in page.get_textpage(clip=fitz.INFINITE_RECT()).extractDICT()["blocks"]:
+    for block in page.get_textpage(clip=pymupdf.INFINITE_RECT()).extractDICT()["blocks"]:
         for line in block.get("lines", []):
             for span in line["spans"]:
                 if span["text"].strip():
@@ -511,7 +511,7 @@ def _runs_for_page(page) -> list[dict]:
         # span["bbox"] is raw/unrotated; page.rotation_matrix maps it into
         # the *displayed* rect the frontend renders click targets over
         # (finding #2 — the inverse of crop_pdf/redact_pdf's derotation step).
-        displayed = fitz.Rect(span["bbox"]) * page.rotation_matrix
+        displayed = pymupdf.Rect(span["bbox"]) * page.rotation_matrix
         flags = span["flags"]
         runs.append(
             {
@@ -648,7 +648,7 @@ def text_edit_final_sizes(segments: list[dict], original_width: float) -> list[f
         (seg["text"], _base14_alias(seg["family"], seg["bold"], seg["italic"]), seg["size"])
         for seg in segments
     ]
-    total_measured = sum(fitz.get_text_length(text, fontname=fontname, fontsize=size) for text, fontname, size in resolved)
+    total_measured = sum(pymupdf.get_text_length(text, fontname=fontname, fontsize=size) for text, fontname, size in resolved)
     scale = 1.0
     if total_measured > original_width > 0:
         scale = max(_TEXT_EDIT_SHRINK_FACTOR, original_width / total_measured)
@@ -675,7 +675,7 @@ def _validate_text_edit_segments(el: dict) -> None:
 
 
 def _apply_text_edit(
-    page: fitz.Page, span: dict, segments: list[dict], override_xy: tuple[float, float] | None = None
+    page: pymupdf.Page, span: dict, segments: list[dict], override_xy: tuple[float, float] | None = None
 ) -> list[tuple]:
     """Adds the redact annotation for this run's original text and returns one
     (origin, text, fontname, size, color, rotate) tuple per segment, in left-to-right
@@ -692,14 +692,14 @@ def _apply_text_edit(
     added. The caller must call page.apply_redactions() first and only then
     insert the text this function returns.
     """
-    raw_bbox = fitz.Rect(span["bbox"])
+    raw_bbox = pymupdf.Rect(span["bbox"])
     page.add_redact_annot(raw_bbox, fill=(1, 1, 1))
     resolved = [
         (seg["text"], _base14_alias(seg["family"], seg["bold"], seg["italic"]), seg["size"])
         for seg in segments
     ]
     final_sizes = text_edit_final_sizes(segments, raw_bbox.width)
-    color = fitz.sRGB_to_pdf(span.get("color", 0))
+    color = pymupdf.sRGB_to_pdf(span.get("color", 0))
     inserts = []
 
     if override_xy is not None:
@@ -717,36 +717,36 @@ def _apply_text_edit(
         dm = page.derotation_matrix
         rm = page.rotation_matrix
         displayed_bbox = raw_bbox * rm
-        baseline_offset = (fitz.Point(*span["origin"]) * rm) - displayed_bbox.tl
+        baseline_offset = (pymupdf.Point(*span["origin"]) * rm) - displayed_bbox.tl
         x_frac, y_frac = override_xy
-        new_topleft_displayed = fitz.Point(rect.x0 + x_frac * rect.width, rect.y0 + y_frac * rect.height)
+        new_topleft_displayed = pymupdf.Point(rect.x0 + x_frac * rect.width, rect.y0 + y_frac * rect.height)
         cursor_displayed = new_topleft_displayed + baseline_offset
         rotate = page.rotation % 360
         for (text, fontname, _size), final_size in zip(resolved, final_sizes):
-            origin = fitz.Point(cursor_displayed.x, cursor_displayed.y) * dm
+            origin = pymupdf.Point(cursor_displayed.x, cursor_displayed.y) * dm
             inserts.append((origin, text, fontname, final_size, color, rotate))
-            advance = fitz.get_text_length(text, fontname=fontname, fontsize=final_size)
-            cursor_displayed = fitz.Point(cursor_displayed.x + advance, cursor_displayed.y)
+            advance = pymupdf.get_text_length(text, fontname=fontname, fontsize=final_size)
+            cursor_displayed = pymupdf.Point(cursor_displayed.x + advance, cursor_displayed.y)
         return inserts
 
     x = raw_bbox.x0
     y = span["origin"][1]
     for (text, fontname, _size), final_size in zip(resolved, final_sizes):
-        inserts.append((fitz.Point(x, y), text, fontname, final_size, color, 0))
-        x += fitz.get_text_length(text, fontname=fontname, fontsize=final_size)
+        inserts.append((pymupdf.Point(x, y), text, fontname, final_size, color, 0))
+        x += pymupdf.get_text_length(text, fontname=fontname, fontsize=final_size)
     return inserts
 
 
-def _apply_stroke(page: fitz.Page, el: dict) -> None:
+def _apply_stroke(page: pymupdf.Page, el: dict) -> None:
     rect = page.rect
     raw_points = [
-        fitz.Point(rect.x0 + pt["x"] * rect.width, rect.y0 + pt["y"] * rect.height) * page.derotation_matrix
+        pymupdf.Point(rect.x0 + pt["x"] * rect.width, rect.y0 + pt["y"] * rect.height) * page.derotation_matrix
         for pt in el["points"]
     ]
     single_point = len(raw_points) == 1
     if single_point:
         p = raw_points[0]
-        raw_points = [p, fitz.Point(p.x + 0.1, p.y + 0.1)]
+        raw_points = [p, pymupdf.Point(p.x + 0.1, p.y + 0.1)]
     # Draw into the content stream (not add_ink_annot) so strokes participate
     # in the same paint order as shapes/highlights/images/text — PDF viewers
     # always render annotations above page content regardless of array
@@ -767,32 +767,32 @@ def _apply_stroke(page: fitz.Page, el: dict) -> None:
     shape.commit()
 
 
-def _to_raw_point(page: fitz.Page, fx: float, fy: float) -> fitz.Point:
+def _to_raw_point(page: pymupdf.Page, fx: float, fy: float) -> pymupdf.Point:
     rect = page.rect
-    displayed = fitz.Point(rect.x0 + fx * rect.width, rect.y0 + fy * rect.height)
+    displayed = pymupdf.Point(rect.x0 + fx * rect.width, rect.y0 + fy * rect.height)
     return displayed * page.derotation_matrix
 
 
-def _draw_arrow(shape, p0: fitz.Point, p1: fitz.Point, color: tuple, width: float) -> None:
+def _draw_arrow(shape, p0: pymupdf.Point, p1: pymupdf.Point, color: tuple, width: float) -> None:
     shape.draw_line(p0, p1)
     shape.finish(color=color, width=width)
     angle = math.atan2(p1.y - p0.y, p1.x - p0.x)
     head_len = max(8, width * 3)
     head_angle = math.radians(25)
-    h1 = fitz.Point(p1.x - head_len * math.cos(angle - head_angle), p1.y - head_len * math.sin(angle - head_angle))
-    h2 = fitz.Point(p1.x - head_len * math.cos(angle + head_angle), p1.y - head_len * math.sin(angle + head_angle))
+    h1 = pymupdf.Point(p1.x - head_len * math.cos(angle - head_angle), p1.y - head_len * math.sin(angle - head_angle))
+    h2 = pymupdf.Point(p1.x - head_len * math.cos(angle + head_angle), p1.y - head_len * math.sin(angle + head_angle))
     shape.draw_polyline([h1, p1, h2, h1])
     shape.finish(color=color, fill=color, width=width, closePath=True)
 
 
-def _apply_shape(page: fitz.Page, el: dict) -> None:
+def _apply_shape(page: pymupdf.Page, el: dict) -> None:
     p0 = _to_raw_point(page, el["x0"], el["y0"])
     p1 = _to_raw_point(page, el["x1"], el["y1"])
     color = _hex_to_rgb(el["color"])
     width = el["width"]
     shape = page.new_shape()
     if el["shape"] in ("rectangle", "ellipse"):
-        raw_rect = fitz.Rect(p0, p1)
+        raw_rect = pymupdf.Rect(p0, p1)
         raw_rect.normalize()
         fill = color if el.get("filled") else None
         if el["shape"] == "rectangle":
@@ -808,9 +808,9 @@ def _apply_shape(page: fitz.Page, el: dict) -> None:
     shape.commit()
 
 
-def _apply_highlight(page: fitz.Page, el: dict) -> None:
+def _apply_highlight(page: pymupdf.Page, el: dict) -> None:
     rect = page.rect
-    displayed = fitz.Rect(
+    displayed = pymupdf.Rect(
         rect.x0 + el["left"] * rect.width,
         rect.y0 + el["top"] * rect.height,
         rect.x1 - el["right"] * rect.width,
@@ -823,9 +823,9 @@ def _apply_highlight(page: fitz.Page, el: dict) -> None:
     shape.commit()
 
 
-def _apply_image(page: fitz.Page, el: dict, image_path: str) -> None:
+def _apply_image(page: pymupdf.Page, el: dict, image_path: str) -> None:
     rect = page.rect
-    displayed = fitz.Rect(
+    displayed = pymupdf.Rect(
         rect.x0 + el["x"] * rect.width,
         rect.y0 + el["y"] * rect.height,
         rect.x0 + (el["x"] + el["width"]) * rect.width,
@@ -857,7 +857,7 @@ _NEW_TEXT_ALIGNS = {"left", "center", "right"}
 _NEW_TEXT_LINE_SPACINGS = (1.0, 1.15, 1.5, 2.0)
 
 
-def _validate_new_text(el: dict, page_rect: fitz.Rect, page_num: int) -> None:
+def _validate_new_text(el: dict, page_rect: pymupdf.Rect, page_num: int) -> None:
     """Validate a new_text element against the displayed page rect.
 
     The box height is never taken from the element: it is derived from the
@@ -901,7 +901,7 @@ def _new_text_layout(el: dict, page_width: float) -> dict:
     )
 
 
-def _has_form_fonts(doc: fitz.Document) -> bool:
+def _has_form_fonts(doc: pymupdf.Document) -> bool:
     """Whether the document has form fields, or an /AcroForm that keeps
     default resources (/DR) whose fonts a later form fill would use."""
     if doc.is_form_pdf:
@@ -913,12 +913,12 @@ def _has_form_fonts(doc: fitz.Document) -> bool:
     return kind != "null"
 
 
-def _apply_new_text(page: fitz.Page, el: dict) -> None:
+def _apply_new_text(page: pymupdf.Page, el: dict) -> None:
     rect = page.rect
     layout = _new_text_layout(el, rect.width)
     x0 = rect.x0 + el["x"] * rect.width
     y0 = rect.y0 + el["y"] * rect.height
-    box = fitz.Rect(x0, y0, x0 + el["width"] * rect.width, y0 + layout["height"])
+    box = pymupdf.Rect(x0, y0, x0 + el["width"] * rect.width, y0 + layout["height"])
     dm = page.derotation_matrix
 
     code = font_code(el["family"], el["bold"], el["italic"])
@@ -931,7 +931,7 @@ def _apply_new_text(page: fitz.Page, el: dict) -> None:
     # Layout happens in DISPLAYED space (what the user drew); each point is
     # mapped to raw space only when drawn, via `* dm`, with `rotate=` telling
     # insert_text how to orient the glyphs.
-    raw_box = fitz.Rect(box) * dm
+    raw_box = pymupdf.Rect(box) * dm
     raw_box.normalize()
     if background or border:
         shape = page.new_shape()
@@ -944,7 +944,7 @@ def _apply_new_text(page: fitz.Page, el: dict) -> None:
         shape.commit()
 
     if not any(f[4] == fontname for f in page.get_fonts()):
-        page.insert_font(fontname=fontname, fontbuffer=fitz.Font(code).buffer)
+        page.insert_font(fontname=fontname, fontbuffer=pymupdf.Font(code).buffer)
     underline = layout["underline"]
     for line in layout["lines"]:
         if not line["text"]:
@@ -952,13 +952,13 @@ def _apply_new_text(page: fitz.Page, el: dict) -> None:
         x = box.x0 + line["x"]
         y = box.y0 + line["baseline"]
         page.insert_text(
-            fitz.Point(x, y) * dm, line["text"], fontsize=size, fontname=fontname,
+            pymupdf.Point(x, y) * dm, line["text"], fontsize=size, fontname=fontname,
             color=color, rotate=page.rotation % 360,
         )
         if el["underline"]:
             underline_y = y + underline["offset"]
             page.draw_line(
-                fitz.Point(x, underline_y) * dm, fitz.Point(x + line["width"], underline_y) * dm,
+                pymupdf.Point(x, underline_y) * dm, pymupdf.Point(x + line["width"], underline_y) * dm,
                 color=color, width=underline["thickness"],
             )
 
@@ -1059,7 +1059,7 @@ def edit_pdf(input_path: str, output_path: str, elements: list[dict], image_path
 _FORM_FIELD_TYPE_NAMES = {"Text": "text", "CheckBox": "checkbox", "ComboBox": "combobox"}
 
 
-def _page_form_widgets(page: fitz.Page) -> list:
+def _page_form_widgets(page: pymupdf.Page) -> list:
     """Kept-type widgets for a page, in document order — RadioButton, ListBox,
     Signature, and any other type are skipped. fill_form (Task 3) reuses this
     exact function so an index from extract_form_fields always refers to the
@@ -1080,7 +1080,7 @@ def extract_form_fields(input_path: str) -> list[dict]:
                 # the *displayed* rect the frontend positions form controls over
                 # (same convention and same mapping extract_text_runs uses for
                 # span["bbox"] — verified empirically for widgets this session).
-                displayed = fitz.Rect(w.rect) * page.rotation_matrix
+                displayed = pymupdf.Rect(w.rect) * page.rotation_matrix
                 field_type = _FORM_FIELD_TYPE_NAMES[w.field_type_string]
                 if field_type == "checkbox":
                     value = w.field_value not in (None, "", "Off")

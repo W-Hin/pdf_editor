@@ -63,9 +63,9 @@ def ocr_pdf(input_path: str, output_path: str, languages: list[str], convert_to_
     except ocrmypdf.exceptions.ExitCodeException as exc:
         raise PDFError(f"OCR failed: {exc}") from exc
 
-    import fitz
+    import pymupdf
 
-    doc = fitz.open(input_path)
+    doc = pymupdf.open(input_path)
     try:
         total_pages = doc.page_count
     finally:

@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 from fastapi.testclient import TestClient
 
 from web.backend.main import app
@@ -7,7 +7,7 @@ client = TestClient(app)
 
 
 def _upload_pdf(num_pages=3, text_prefix="Page"):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(num_pages):
         page = doc.new_page()
         page.insert_text((72, 72), f"{text_prefix} {i + 1}")

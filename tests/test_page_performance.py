@@ -4,7 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import time
 
-import fitz
+import pymupdf
 import pytest
 from PySide6.QtWidgets import QApplication
 
@@ -14,7 +14,7 @@ _app = QApplication.instance() or QApplication([])
 
 
 def _mixed_pdf(tmp_path, pages=4):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(pages):
         page = doc.new_page(width=300 + 50 * i, height=400)
         page.insert_text((40, 60), f"Page {i + 1} heading", fontsize=16)
@@ -93,7 +93,7 @@ def test_the_edit_dialog_opens_a_document_without_the_per_page_functions(tmp_pat
 
 
 def _tall_pdf(tmp_path, pages, name="tall.pdf", height=842):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(pages):
         doc.new_page(width=595, height=height)
     path = tmp_path / name

@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import pytest
 
 
@@ -24,7 +24,7 @@ def make_pdf(tmp_path):
         nonlocal counter
         counter += 1
         path = tmp_path / f"sample_{counter}.pdf"
-        doc = fitz.open()
+        doc = pymupdf.open()
         for i in range(num_pages):
             page = doc.new_page()
             page.insert_text((72, 72), f"{text_prefix} {i + 1}")

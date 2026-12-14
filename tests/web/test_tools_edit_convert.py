@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 from fastapi.testclient import TestClient
 
 from web.backend.main import app
@@ -7,7 +7,7 @@ client = TestClient(app)
 
 
 def _upload_pdf(num_pages=1):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(num_pages):
         page = doc.new_page()
         page.insert_text((72, 72), f"Page {i + 1}")
@@ -75,7 +75,7 @@ def test_watermark_uses_the_chosen_colour():
     )
     assert response.status_code == 200
     out_id = response.json()["outputs"][0]["id"]
-    out = fitz.open(stream=client.get(f"/api/files/{out_id}/download").content, filetype="pdf")
+    out = pymupdf.open(stream=client.get(f"/api/files/{out_id}/download").content, filetype="pdf")
     try:
         colors = [
             s["color"]
@@ -182,7 +182,7 @@ def test_add_page_numbers_rejects_unknown_position():
 
 
 def _upload_image(width=400, height=300, filename="photo.png"):
-    doc = fitz.open()
+    doc = pymupdf.open()
     img_bytes = doc.new_page(width=width, height=height).get_pixmap().tobytes("png")
     doc.close()
     return client.post(
@@ -191,7 +191,7 @@ def _upload_image(width=400, height=300, filename="photo.png"):
 
 
 def _upload_jpeg(width=400, height=300, filename="photo.jpg"):
-    doc = fitz.open()
+    doc = pymupdf.open()
     img_bytes = doc.new_page(width=width, height=height).get_pixmap().tobytes("jpg")
     doc.close()
     return client.post(
@@ -213,7 +213,7 @@ def test_images_to_pdf_returns_one_output():
 
     download = client.get(outputs[0]["download_url"])
     assert download.status_code == 200
-    result = fitz.open(stream=download.content, filetype="pdf")
+    result = pymupdf.open(stream=download.content, filetype="pdf")
     assert result.page_count == 2  # one page per uploaded image
     result.close()
 
@@ -229,7 +229,7 @@ def test_images_to_pdf_accepts_jpeg_images():
     assert len(outputs) == 1
 
     download = client.get(outputs[0]["download_url"])
-    result = fitz.open(stream=download.content, filetype="pdf")
+    result = pymupdf.open(stream=download.content, filetype="pdf")
     assert result.page_count == 1
     result.close()
 
@@ -470,7 +470,7 @@ def test_edit_pdf_new_text_accepts_new_fields_without_height():
     assert response.status_code == 200
     out_id = response.json()["outputs"][0]["id"]
     data = client.get(f"/api/files/{out_id}/download").content
-    out = fitz.open(stream=data, filetype="pdf")
+    out = pymupdf.open(stream=data, filetype="pdf")
     try:
         assert "Hello curly “quotes”" in out[0].get_text()
     finally:
@@ -485,12 +485,12 @@ def test_edit_pdf_new_text_rejects_bad_line_spacing():
 
 
 def test_get_form_fields_returns_fields():
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "full_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     data = doc.tobytes()
     doc.close()
@@ -517,12 +517,12 @@ def test_get_form_fields_unknown_file_id_returns_404():
 
 
 def _upload_form_pdf():
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "full_name"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-    widget.rect = fitz.Rect(72, 100, 300, 120)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(widget)
     data = doc.tobytes()
     doc.close()
@@ -540,12 +540,12 @@ def test_fill_form_returns_one_output():
 
 
 def test_fill_form_checkbox_value_accepted():
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    widget = fitz.Widget()
+    widget = pymupdf.Widget()
     widget.field_name = "agree"
-    widget.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX
-    widget.rect = fitz.Rect(72, 140, 90, 158)
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+    widget.rect = pymupdf.Rect(72, 140, 90, 158)
     page.add_widget(widget)
     data = doc.tobytes()
     doc.close()
@@ -588,7 +588,7 @@ def test_edit_pdf_route_exports_moved_resized_restyled_text():
     )
     assert response.status_code == 200
     data = client.get(f"/api/files/{response.json()['outputs'][0]['id']}/download").content
-    out = fitz.open(stream=data, filetype="pdf")
+    out = pymupdf.open(stream=data, filetype="pdf")
     try:
         page = out[0]
         spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]

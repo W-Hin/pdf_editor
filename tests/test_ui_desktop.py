@@ -1,7 +1,7 @@
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import fitz
+import pymupdf
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPixmap, QTextCharFormat
@@ -83,7 +83,7 @@ def test_box_to_insets_and_back_round_trip():
 def test_crop_dialog_offscreen_end_to_end(tmp_path):
     from app.ui.dialogs.edit_dialogs import CropDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 72), "REMOVE THIS")
     page.insert_text((72, 700), "KEEP THIS")
@@ -102,7 +102,7 @@ def test_crop_dialog_offscreen_end_to_end(tmp_path):
     assert params["box"] is not None
     output_paths = dlg.run_operation([str(input_path)], params)
 
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     text = result[0].get_text()
     result.close()
     # This drag keeps only a thin strip near the TOP of the page (y-fraction
@@ -120,7 +120,7 @@ def test_crop_dialog_raises_when_no_box_drawn(tmp_path):
     from app.core.errors import PDFError
     from app.ui.dialogs.edit_dialogs import CropDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "Some text")
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -140,7 +140,7 @@ def test_crop_dialog_raises_when_no_box_drawn(tmp_path):
 def test_crop_dialog_drag_propagates_the_box_to_every_read_only_mirror(tmp_path):
     from app.ui.dialogs.edit_dialogs import CropDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(3):
         doc.new_page(width=595, height=842).insert_text((72, 72), f"PAGE {i + 1}")
     input_path = tmp_path / "input.pdf"
@@ -169,13 +169,13 @@ def test_crop_dialog_drag_propagates_the_box_to_every_read_only_mirror(tmp_path)
 def test_crop_dialog_rebuilds_mirrors_on_file_change(tmp_path):
     from app.ui.dialogs.edit_dialogs import CropDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     single_page_path = tmp_path / "single.pdf"
     doc.save(str(single_page_path))
     doc.close()
 
-    doc2 = fitz.open()
+    doc2 = pymupdf.open()
     for _ in range(3):
         doc2.new_page(width=595, height=842)
     multi_page_path = tmp_path / "multi.pdf"
@@ -202,7 +202,7 @@ def test_compress_dialog_shows_its_pages_in_the_large_page_grid():
 def test_redact_dialog_each_page_holds_its_own_boxes_independently(tmp_path):
     from app.ui.dialogs.edit_dialogs import RedactDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     p1 = doc.new_page(width=595, height=842)
     p1.insert_text((72, 72), "PAGE ONE SECRET")
     p2 = doc.new_page(width=595, height=842)
@@ -238,7 +238,7 @@ def test_redact_dialog_each_page_holds_its_own_boxes_independently(tmp_path):
     }]
 
     output_paths = dlg.run_operation([str(input_path)], params)
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     text_p1 = result[0].get_text()
     text_p2 = result[1].get_text()
     result.close()
@@ -262,7 +262,7 @@ def test_redact_dialog_page_numbering_survives_a_mid_document_render_failure(tmp
     from app.ui.dialogs import edit_dialogs
     from app.ui.dialogs.edit_dialogs import RedactDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(4):
         doc.new_page(width=595, height=842).insert_text((72, 72), f"PAGE {i + 1} SECRET")
     input_path = tmp_path / "input.pdf"
@@ -508,7 +508,7 @@ def test_overlapping_placements_hit_test_the_topmost_last_drawn_one():
 def test_sign_dialog_places_a_signature_and_exports_it(tmp_path):
     from app.ui.dialogs.edit_dialogs import SignDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842).insert_text((72, 72), "Original page text")
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -536,7 +536,7 @@ def test_sign_dialog_places_a_signature_and_exports_it(tmp_path):
     assert params["placements"][0]["page"] == 1
 
     output_paths = dlg.run_operation([str(input_path)], params)
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     page = result[0]
     images = page.get_images()
     assert len(images) == 1
@@ -546,7 +546,7 @@ def test_sign_dialog_places_a_signature_and_exports_it(tmp_path):
 def test_sign_dialog_use_different_signature_clears_the_overlays_placements(tmp_path):
     from app.ui.dialogs.edit_dialogs import SignDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -578,7 +578,7 @@ def test_sign_dialog_use_different_signature_clears_the_overlays_placements(tmp_
 def test_sign_dialog_each_page_holds_its_own_placements_independently(tmp_path):
     from app.ui.dialogs.edit_dialogs import SignDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(3):
         doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
@@ -611,7 +611,7 @@ def test_sign_dialog_each_page_holds_its_own_placements_independently(tmp_path):
     assert sorted(p["page"] for p in params["placements"]) == [1, 3]
 
     output_paths = dlg.run_operation([str(input_path)], params)
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     images_p1 = result[0].get_images()
     images_p2 = result[1].get_images()
     images_p3 = result[2].get_images()
@@ -627,7 +627,7 @@ def test_sign_dialog_page_numbering_survives_a_mid_document_render_failure(tmp_p
     from app.ui.dialogs import edit_dialogs
     from app.ui.dialogs.edit_dialogs import SignDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     for i in range(4):
         doc.new_page(width=595, height=842).insert_text((72, 72), f"PAGE {i + 1}")
     input_path = tmp_path / "input.pdf"
@@ -676,7 +676,7 @@ def test_sign_dialog_raises_when_no_signature_placed(tmp_path):
     from app.core.errors import PDFError
     from app.ui.dialogs.edit_dialogs import SignDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "Some text")
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -700,29 +700,29 @@ def test_sign_dialog_raises_when_no_signature_placed(tmp_path):
 
 
 def _build_form_fixture(tmp_path, pages: int = 1):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
 
-    text_widget = fitz.Widget()
+    text_widget = pymupdf.Widget()
     text_widget.field_name = "full_name"
     text_widget.field_label = "Full Name"
-    text_widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+    text_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
     text_widget.field_value = "PREFILLED"
-    text_widget.rect = fitz.Rect(72, 100, 300, 120)
+    text_widget.rect = pymupdf.Rect(72, 100, 300, 120)
     page.add_widget(text_widget)
 
-    checkbox_widget = fitz.Widget()
+    checkbox_widget = pymupdf.Widget()
     checkbox_widget.field_name = "agree"
     checkbox_widget.field_label = "Agree"
-    checkbox_widget.field_type = fitz.PDF_WIDGET_TYPE_CHECKBOX
-    checkbox_widget.rect = fitz.Rect(72, 140, 90, 158)
+    checkbox_widget.field_type = pymupdf.PDF_WIDGET_TYPE_CHECKBOX
+    checkbox_widget.rect = pymupdf.Rect(72, 140, 90, 158)
     page.add_widget(checkbox_widget)
 
-    combo_widget = fitz.Widget()
+    combo_widget = pymupdf.Widget()
     combo_widget.field_name = "country"
     combo_widget.field_label = "Country"
-    combo_widget.field_type = fitz.PDF_WIDGET_TYPE_COMBOBOX
-    combo_widget.rect = fitz.Rect(72, 180, 250, 200)
+    combo_widget.field_type = pymupdf.PDF_WIDGET_TYPE_COMBOBOX
+    combo_widget.rect = pymupdf.Rect(72, 180, 250, 200)
     combo_widget.choice_values = ["USA", "Canada", "Mexico"]
     page.add_widget(combo_widget)
 
@@ -730,11 +730,11 @@ def _build_form_fixture(tmp_path, pages: int = 1):
     # so multi-page tests can exercise fields on more than one page.
     for extra_page_num in range(2, pages + 1):
         extra_page = doc.new_page(width=595, height=842)
-        extra_widget = fitz.Widget()
+        extra_widget = pymupdf.Widget()
         extra_widget.field_name = "extra_field" if extra_page_num == 2 else f"extra_field_{extra_page_num}"
         extra_widget.field_label = "Extra Field" if extra_page_num == 2 else f"Extra Field {extra_page_num}"
-        extra_widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
-        extra_widget.rect = fitz.Rect(72, 100, 300, 120)
+        extra_widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        extra_widget.rect = pymupdf.Rect(72, 100, 300, 120)
         extra_page.add_widget(extra_widget)
 
     path = tmp_path / "form.pdf"
@@ -818,16 +818,16 @@ def test_form_fields_widget_preserves_an_off_list_combobox_value(tmp_path):
     # the value was set) - PDF_CH_FIELD_IS_EDIT is the flag that lets PyMuPDF
     # accept and keep such a value rather than rejecting it (confirmed
     # empirically while writing this test).
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
-    combo_widget = fitz.Widget()
+    combo_widget = pymupdf.Widget()
     combo_widget.field_name = "country"
     combo_widget.field_label = "Country"
-    combo_widget.field_type = fitz.PDF_WIDGET_TYPE_COMBOBOX
-    combo_widget.field_flags = fitz.PDF_CH_FIELD_IS_EDIT
+    combo_widget.field_type = pymupdf.PDF_WIDGET_TYPE_COMBOBOX
+    combo_widget.field_flags = pymupdf.PDF_CH_FIELD_IS_EDIT
     combo_widget.field_value = "Atlantis"
     combo_widget.choice_values = ["USA", "Canada", "Mexico"]
-    combo_widget.rect = fitz.Rect(72, 180, 250, 200)
+    combo_widget.rect = pymupdf.Rect(72, 180, 250, 200)
     page.add_widget(combo_widget)
 
     input_path = tmp_path / "offlist.pdf"
@@ -896,7 +896,7 @@ def test_fill_form_dialog_fills_and_exports_real_values(tmp_path):
     # tests/test_pdf_ops.py's own fill_form tests do: via get_text() on the
     # output page, since text/combobox values render as literal text after
     # baking.
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     text = result[0].get_text()
     result.close()
     assert "Jane Doe" in text
@@ -907,7 +907,7 @@ def test_fill_form_dialog_raises_when_document_has_no_fields(tmp_path):
     from app.core.errors import PDFError
     from app.ui.dialogs.edit_dialogs import FillFormDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "No form fields here")
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -973,7 +973,7 @@ def test_fill_form_dialog_handles_multiple_pages(tmp_path):
 
     output_paths = dlg.run_operation([input_path], params)
 
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     page1_text = result[0].get_text()
     page2_text = result[1].get_text()
     result.close()
@@ -1034,7 +1034,7 @@ def test_interactive_false_blocks_dragging_from_creating_a_box():
 def test_compare_dialog_eager_text_diff_and_lazy_visual_diff(tmp_path):
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Hello World")
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Second page A")
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Third page only in A")
@@ -1042,7 +1042,7 @@ def test_compare_dialog_eager_text_diff_and_lazy_visual_diff(tmp_path):
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Hello World CHANGED")
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Second page A")
     path_b = tmp_path / "compare_b.pdf"
@@ -1081,7 +1081,7 @@ def test_compare_dialog_eager_text_diff_and_lazy_visual_diff(tmp_path):
 def test_compare_dialog_hides_visual_diff_on_a_no_counterpart_page(tmp_path):
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Hello World")
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Second page A")
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Third page only in A")
@@ -1089,7 +1089,7 @@ def test_compare_dialog_hides_visual_diff_on_a_no_counterpart_page(tmp_path):
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Hello World CHANGED")
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Second page A")
     path_b = tmp_path / "compare_b.pdf"
@@ -1131,13 +1131,13 @@ def test_compare_dialog_run_operation_requires_exactly_two_files(tmp_path):
 def test_compare_dialog_run_operation_returns_no_output_files(tmp_path):
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Same text")
     path_a = tmp_path / "a.pdf"
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Same text")
     path_b = tmp_path / "b.pdf"
     doc_b.save(str(path_b))
@@ -1156,13 +1156,13 @@ def test_compare_dialog_run_operation_raises_if_a_file_became_unreadable(tmp_pat
     from app.core.errors import PDFError
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Same text")
     path_a = tmp_path / "a.pdf"
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Same text")
     path_b = tmp_path / "b.pdf"
     doc_b.save(str(path_b))
@@ -1190,13 +1190,13 @@ def test_compare_dialog_run_operation_raises_if_a_file_became_unreadable(tmp_pat
 def test_compare_dialog_does_not_force_an_oversized_window(tmp_path):
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Hello World")
     path_a = tmp_path / "a.pdf"
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Hello World CHANGED")
     path_b = tmp_path / "b.pdf"
     doc_b.save(str(path_b))
@@ -1211,13 +1211,13 @@ def test_compare_dialog_does_not_force_an_oversized_window(tmp_path):
 def test_compare_dialog_text_diff_escapes_html_special_characters(tmp_path):
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "if a < b and x > y & z")
     path_a = tmp_path / "a.pdf"
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "if a < b and x > y & z CHANGED")
     path_b = tmp_path / "b.pdf"
     doc_b.save(str(path_b))
@@ -1232,13 +1232,13 @@ def test_compare_dialog_text_diff_escapes_html_special_characters(tmp_path):
 def test_compare_dialog_clear_files_button_resets_state(tmp_path):
     from app.ui.dialogs.edit_dialogs import CompareDialog
 
-    doc_a = fitz.open()
+    doc_a = pymupdf.open()
     doc_a.new_page(width=595, height=842).insert_text((72, 72), "Hello World")
     path_a = tmp_path / "a.pdf"
     doc_a.save(str(path_a))
     doc_a.close()
 
-    doc_b = fitz.open()
+    doc_b = pymupdf.open()
     doc_b.new_page(width=595, height=842).insert_text((72, 72), "Hello World CHANGED")
     path_b = tmp_path / "b.pdf"
     doc_b.save(str(path_b))
@@ -1669,7 +1669,7 @@ def test_edit_page_widget_selecting_an_image_does_not_require_new_text_mode():
 def test_edit_pdf_dialog_places_new_text_and_image_across_pages_and_exports(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
@@ -1708,7 +1708,7 @@ def test_edit_pdf_dialog_places_new_text_and_image_across_pages_and_exports(tmp_
 
     params = dlg.gather_params()
     output_paths = dlg.run_operation([str(input_path)], params)
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     page1_text = result[0].get_text()
     page2_images = result[1].get_images()
     result.close()
@@ -1719,7 +1719,7 @@ def test_edit_pdf_dialog_places_new_text_and_image_across_pages_and_exports(tmp_
 def test_edit_pdf_dialog_undo_redo_and_delete_keyboard_shortcuts(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1749,7 +1749,7 @@ def test_edit_pdf_dialog_undo_redo_and_delete_keyboard_shortcuts(tmp_path):
 def test_edit_pdf_dialog_arrow_key_nudges_the_selected_element(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1774,7 +1774,7 @@ def test_edit_pdf_dialog_arrow_key_nudges_the_selected_element(tmp_path):
 def test_edit_pdf_dialog_shortcuts_are_suppressed_while_a_text_editor_is_open(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1805,7 +1805,7 @@ def test_edit_pdf_dialog_gather_params_raises_when_no_elements_placed(tmp_path):
     from app.core.errors import PDFError
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "Some text")
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -1996,7 +1996,7 @@ def test_edit_pdf_dialog_image_lands_on_its_own_page_after_a_render_failure(tmp_
     from app.ui.dialogs import edit_dialogs
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(3):
         doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
@@ -2041,7 +2041,7 @@ def test_edit_pdf_dialog_image_lands_on_its_own_page_after_a_render_failure(tmp_
 def test_edit_pdf_dialog_new_page_widgets_honor_the_current_create_mode(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2520,7 +2520,7 @@ def test_edit_page_widget_clicking_a_highlights_marker_removes_it():
 def test_edit_pdf_dialog_shape_mode_places_a_shape_and_exports_it(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2552,10 +2552,10 @@ def test_edit_pdf_dialog_shape_mode_places_a_shape_and_exports_it(tmp_path):
 
     params = dlg.gather_params()
     output_paths = dlg.run_operation([str(input_path)], params)
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     result_pix = result[0].get_pixmap()
     result.close()
-    control = fitz.open(str(input_path))
+    control = pymupdf.open(str(input_path))
     control_pix = control[0].get_pixmap()
     control.close()
     assert result_pix.samples != control_pix.samples
@@ -2564,7 +2564,7 @@ def test_edit_pdf_dialog_shape_mode_places_a_shape_and_exports_it(tmp_path):
 def test_edit_pdf_dialog_draw_and_highlight_modes_place_and_export_both(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2596,10 +2596,10 @@ def test_edit_pdf_dialog_draw_and_highlight_modes_place_and_export_both(tmp_path
 
     params = dlg.gather_params()
     output_paths = dlg.run_operation([str(input_path)], params)
-    result = fitz.open(output_paths[0])
+    result = pymupdf.open(output_paths[0])
     result_pix = result[0].get_pixmap()
     result.close()
-    control = fitz.open(str(input_path))
+    control = pymupdf.open(str(input_path))
     control_pix = control[0].get_pixmap()
     control.close()
     assert result_pix.samples != control_pix.samples
@@ -2608,7 +2608,7 @@ def test_edit_pdf_dialog_draw_and_highlight_modes_place_and_export_both(tmp_path
 def test_edit_pdf_dialog_new_pages_inherit_the_current_shape_style(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path_a = tmp_path / "input_a.pdf"
     doc.save(str(input_path_a))
@@ -2621,7 +2621,7 @@ def test_edit_pdf_dialog_new_pages_inherit_the_current_shape_style(tmp_path):
     dlg._set_color("#abcdef")
     dlg._set_width_preset("thin")
 
-    doc2 = fitz.open()
+    doc2 = pymupdf.open()
     doc2.new_page(width=595, height=842)
     doc2.new_page(width=595, height=842)
     input_path_b = tmp_path / "input_b.pdf"
@@ -2639,7 +2639,7 @@ def test_edit_pdf_dialog_new_pages_inherit_the_current_shape_style(tmp_path):
 def test_edit_pdf_dialog_mode_buttons_are_mutually_exclusive_across_all_five(tmp_path):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -2656,7 +2656,7 @@ def test_edit_pdf_dialog_mode_buttons_are_mutually_exclusive_across_all_five(tmp
 
 
 def _single_page_pdf(tmp_path, name="input.pdf"):
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     path = tmp_path / name
     doc.save(str(path))
@@ -2867,7 +2867,7 @@ def test_edit_pdf_dialog_file_loaded_in_draw_mode_gives_pages_stroke_mode(tmp_pa
     dlg._set_color("#0000ff")
     dlg._set_width_preset("thin")
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=595, height=842)
     doc.new_page(width=595, height=842)
     input_path = tmp_path / "two_pages.pdf"
@@ -3359,7 +3359,7 @@ def test_a_run_with_a_pending_edit_still_opens_by_double_click_on_its_element():
 def test_run_edit_move_and_export_through_the_real_core(tmp_path):
     from app.core.pdf_ops import edit_pdf, extract_text_runs, get_page_size
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "First line of text", fontname="helv", fontsize=14)
     page.insert_text((72, 160), "Second line", fontname="helv", fontsize=12)
@@ -3389,7 +3389,7 @@ def test_run_edit_move_and_export_through_the_real_core(tmp_path):
     out = tmp_path / "out.pdf"
     elements = [{k: v for k, v in e.items() if k != "id"} for e in model.elements]
     edit_pdf(str(src), str(out), elements, {})
-    result = fitz.open(str(out))
+    result = pymupdf.open(str(out))
     text = result[0].get_text()
     result.close()
     assert "Edited" in text
@@ -3447,14 +3447,14 @@ def _export(model, src, out):
     from app.core.pdf_ops import edit_pdf
     elements = [{k: v for k, v in e.items() if k != "id"} for e in model.elements]
     edit_pdf(str(src), str(out), elements, {})
-    result = fitz.open(str(out))
+    result = pymupdf.open(str(out))
     text = result[0].get_text()
     result.close()
     return text
 
 
 def _two_run_pdf(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "First line of text", fontname="helv", fontsize=14)
     page.insert_text((72, 160), "Second line", fontname="helv", fontsize=12)
@@ -3549,7 +3549,7 @@ def test_two_different_runs_each_get_their_own_text_edit_and_both_export(tmp_pat
 
 def _dialog_with_text(tmp_path, pages=1):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(pages):
         page = doc.new_page(width=595, height=842)
         page.insert_text((72, 100), "First line of text", fontname="helv", fontsize=14)
@@ -3621,7 +3621,7 @@ def test_edit_pdf_dialog_edit_a_run_and_export_through_the_real_ui_path(tmp_path
     assert widget._run_editor is None  # gather_params committed the open editor
     assert [e["type"] for e in dlg.model.elements] == ["text_edit"]
     out = dlg.run_operation([str(src)], params)
-    result = fitz.open(out[0])
+    result = pymupdf.open(out[0])
     text = result[0].get_text()
     result.close()
     assert "Rewritten" in text and "First line of text" not in text and "Second line" in text
@@ -3737,7 +3737,7 @@ def test_edit_pdf_dialog_a_text_edit_moved_by_mouse_still_exports(tmp_path):
     el = dlg.model.elements[0]
     assert 0 <= el["x"] <= 1 and 0 <= el["y"] <= 1 and "width" not in el
     out = dlg.run_operation([str(src)], dlg.gather_params())
-    result = fitz.open(out[0])
+    result = pymupdf.open(out[0])
     assert "Dragged" in result[0].get_text()
     result.close()
 
@@ -3756,7 +3756,7 @@ def test_edit_pdf_dialog_mixed_styling_end_to_end_lands_in_the_exported_pdf(tmp_
     widget._run_editor.setTextCursor(cur)
     dlg.text_bold_btn.click()
     out = dlg.run_operation([str(src)], dlg.gather_params())
-    result = fitz.open(out[0])
+    result = pymupdf.open(out[0])
     spans = [s for b in result[0].get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
     result.close()
     by_text = {s["text"].strip(): s for s in spans}
@@ -3778,7 +3778,7 @@ def test_nudging_a_text_edit_through_the_dialogs_arrow_keys_exports(tmp_path):
     assert el["x"] == pytest.approx(box["x"] + 0.004)
     assert el["y"] == pytest.approx(box["y"] + 0.02)
     out = dlg.run_operation([str(src)], dlg.gather_params())
-    result = fitz.open(out[0])
+    result = pymupdf.open(out[0])
     assert "Arrow nudged" in result[0].get_text()
     result.close()
 
@@ -3796,7 +3796,7 @@ def test_deleting_a_text_edit_via_the_dialog_restores_the_original_run_on_export
     dlg._handle_shortcut("delete")
     assert all(e["type"] != "text_edit" for e in dlg.model.elements)
     out = dlg.run_operation([str(src)], dlg.gather_params())
-    result = fitz.open(out[0])
+    result = pymupdf.open(out[0])
     text = result[0].get_text()
     result.close()
     assert "First line of text" in text and "Temporary" not in text
@@ -3837,7 +3837,7 @@ _LONG_LINE = ("The quick brown fox jumps over the lazy dog. The quick brown fox 
 
 
 def _rotated_long_line_pdf(tmp_path, rotation):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=842, height=595)
     page.insert_text((30, 300), _LONG_LINE, fontname="helv", fontsize=14)
     page.set_rotation(rotation)
@@ -3897,7 +3897,7 @@ def test_moving_and_nudging_a_text_edit_twice_on_a_rotated_page_stays_in_bounds_
         _assert_in_page(dlg.model, el_id)
     assert "x" in dlg.model.elements[0]
     out = dlg.run_operation([str(src)], dlg.gather_params())
-    result = fitz.open(out[0])
+    result = pymupdf.open(out[0])
     assert "Rotated rewrite" in result[0].get_text()
     result.close()
 
@@ -4489,20 +4489,20 @@ def test_a_thin_lines_hit_margin_uses_the_pen_width_in_pixels():
 def test_text_edit_preview_size_equals_the_exported_span_size_in_the_ratio_branch(tmp_path, rotation):
     from app.core.pdf_ops import edit_pdf, text_edit_final_sizes
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=842, height=400)
     page.insert_text((60, 200), "Hello World", fontname="helv", fontsize=14)
     page.set_rotation(rotation)
     src = tmp_path / f"ratio{rotation}.pdf"
     doc.save(str(src))
     doc.close()
-    raw_w = fitz.get_text_length("Hello World", fontname="helv", fontsize=14)
+    raw_w = pymupdf.get_text_length("Hello World", fontname="helv", fontsize=14)
     replacement = "Hello World"
     seg = None
     for extra in "abcdefghijklmnop":
         replacement += extra
         seg = {"text": replacement, "family": "helvetica", "bold": False, "italic": False, "size": 14.0}
-        if fitz.get_text_length(replacement, fontname="helv", fontsize=14) > raw_w * 1.3:
+        if pymupdf.get_text_length(replacement, fontname="helv", fontsize=14) > raw_w * 1.3:
             break
     sizes = text_edit_final_sizes([seg], raw_w)
     assert 7 < sizes[0] < 14   # ratio branch: 0.5 < scale < 1 (and not the 6pt floor)
@@ -4522,7 +4522,7 @@ def test_text_edit_preview_size_equals_the_exported_span_size_in_the_ratio_branc
     out = tmp_path / "out.pdf"
     elements = [{k: v for k, v in e.items() if k != "id"} for e in dlg.model.elements]
     edit_pdf(str(src), str(out), elements, {})
-    result = fitz.open(str(out))
+    result = pymupdf.open(str(out))
     spans = [sp for blk in result[0].get_text("dict")["blocks"] for ln in blk.get("lines", [])
              for sp in ln["spans"] if replacement in sp["text"]]
     result.close()
@@ -4785,7 +4785,7 @@ def test_a_finished_tool_is_recorded_in_recent_files(tmp_path):
     from app.core import history
 
     out = tmp_path / "result.pdf"
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page()
     doc.save(str(out))
     doc.close()
@@ -5187,7 +5187,7 @@ def test_marker_and_dot_export_end_to_end(tmp_path):
     assert [e["type"] for e in elements] == ["stroke", "stroke"]
     assert elements[0]["opacity"] == 0.4 and len(elements[1]["points"]) == 1
     out = dlg.run_operation([str(input_path)], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         pix = doc[0].get_pixmap()
     r, g, b = pix.pixel(int(pix.width * 0.5), int(pix.height * 0.5))[:3]
     assert r > 240 and g > 240 and 100 < b < 220  # translucent yellow, page still visible through it
@@ -5566,7 +5566,7 @@ def _pump(seconds=0.2):
 
 
 def _tall_pdf(tmp_path, pages, name="tall.pdf"):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(pages):
         doc.new_page(width=595, height=842)
     path = tmp_path / name
@@ -5882,7 +5882,7 @@ def test_sign_placements_survive_zoom_and_export(tmp_path):
     dlg.zoom_in_btn.click()
     assert page.placements[0] == before
     out = dlg.run_operation([_tall_pdf(tmp_path, 1, "in.pdf")], dlg.gather_params())[0]
-    with fitz.open(out) as doc:
+    with pymupdf.open(out) as doc:
         assert doc[0].get_images()
 
 
@@ -5940,7 +5940,7 @@ def test_compare_panes_fit_the_window_and_zoom(tmp_path):
 def test_get_page_sizes_reads_every_page_in_one_pass(tmp_path):
     from app.core.pdf_ops import get_page_sizes
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page(width=300, height=400)
     doc.new_page(width=500, height=200)
     rotated = doc.new_page(width=300, height=400)
@@ -6236,7 +6236,7 @@ def test_main_window_carries_the_banner_between_header_and_pages():
 def _text_dialog_shown(tmp_path, size=(1300, 850)):
     from app.ui.dialogs.edit_dialogs import EditPdfDialog
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_text((72, 100), "Students shall log the details of the progress meeting in this document.", fontname="helv", fontsize=11)
     page.insert_text((72, 160), "Second line", fontname="tiro", fontsize=12)
@@ -6388,7 +6388,7 @@ def _placed_text(widget, point, text):
 
 def _exported_page(dlg, src):
     out = dlg.run_operation([str(src)], dlg.gather_params())
-    doc = fitz.open(out[0])
+    doc = pymupdf.open(out[0])
     page = doc[0]
     spans = [s for b in page.get_text("dict")["blocks"] for l in b.get("lines", []) for s in l["spans"]]
     drawings = page.get_drawings()

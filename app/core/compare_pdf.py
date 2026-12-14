@@ -1,13 +1,13 @@
 import difflib
 
-import fitz
+import pymupdf
 import numpy as np
 
 from app.core.pdf_ops import open_pdf
 
 # A per-channel difference below this is treated as noise rather than a real
 # content change. Verified empirically: rendering the SAME page twice via
-# fitz's get_pixmap is bit-exact deterministic (max per-channel diff is 0),
+# pymupdf's get_pixmap is bit-exact deterministic (max per-channel diff is 0),
 # so this value isn't compensating for observed rendering noise between
 # identical renders — it's a conservative margin for real-world cross-file
 # comparisons (different PDF producers can rasterize visually-identical
@@ -34,7 +34,7 @@ def extract_page_texts(path: str) -> list[str]:
         # embedded invisible text layer whose glyphs MuPDF's default clip
         # excludes, silently returning empty text instead of an error.
         # Verified this session: this has zero effect on normal pages.
-        return [doc[i].get_textpage(clip=fitz.INFINITE_RECT()).extractText() for i in range(doc.page_count)]
+        return [doc[i].get_textpage(clip=pymupdf.INFINITE_RECT()).extractText() for i in range(doc.page_count)]
     finally:
         doc.close()
 
@@ -63,7 +63,7 @@ def render_page_image(path: str, page_num: int, max_size: int) -> bytes:
         page = doc[page_num - 1]
         rect = page.rect
         scale = max_size / max(rect.width, rect.height)
-        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
         return pix.tobytes("png")
     finally:
         doc.close()
@@ -75,7 +75,7 @@ def _render_pixmap_array(path: str, page_num: int, max_size: int) -> np.ndarray:
         page = doc[page_num - 1]
         rect = page.rect
         scale = max_size / max(rect.width, rect.height)
-        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale))
         return np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
     finally:
         doc.close()

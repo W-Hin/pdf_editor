@@ -53,14 +53,14 @@ def test_vendored_ocrmypdf_end_to_end_with_isolated_path(tmp_path):
     # vendored copies (set before ocrmypdf's own import, matching real app
     # startup order), produces correct OCR'd + PDF/A output using nothing
     # but the vendored binaries.
-    import fitz
+    import pymupdf
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 100), "Vendored binary isolation test.", fontsize=14)
     zoom = 300 / 72
-    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
-    scanned = fitz.open()
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+    scanned = pymupdf.open()
     scanned_page = scanned.new_page(width=612, height=792)
     scanned_page.insert_image(scanned_page.rect, pixmap=pix)
     input_path = tmp_path / "input.pdf"
@@ -88,6 +88,6 @@ def test_vendored_ocrmypdf_end_to_end_with_isolated_path(tmp_path):
     assert result.returncode == 0, result.stderr
     assert output_path.exists()
 
-    check = fitz.open(str(output_path))
+    check = pymupdf.open(str(output_path))
     assert "Vendored binary isolation test." in check[0].get_text()
     check.close()

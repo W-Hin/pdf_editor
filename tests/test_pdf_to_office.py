@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import pytest
 from pptx import Presentation
 from pptx.util import Pt
@@ -8,7 +8,7 @@ from app.core.pdf_to_office import pdf_to_pptx, _closest_base14_family
 
 
 def _make_text_pdf(path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 100), "Heading Text", fontname="hebo", fontsize=24)
     page.insert_text((72, 200), "Body paragraph in times.", fontname="tiro", fontsize=12)
@@ -114,11 +114,11 @@ def test_pdf_to_pptx_matches_slide_size_to_page_size(tmp_path):
 
 
 def test_pdf_to_pptx_skips_image_blocks(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=200, height=200)
-    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 10, 10))
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 10, 10))
     pix.set_rect(pix.irect, (255, 0, 0))
-    page.insert_image(fitz.Rect(10, 10, 50, 50), pixmap=pix)
+    page.insert_image(pymupdf.Rect(10, 10, 50, 50), pixmap=pix)
     page.insert_text((10, 100), "Some text", fontsize=12)
     input_path = tmp_path / "input.pdf"
     doc.save(str(input_path))
@@ -150,11 +150,11 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
         "This is a longer paragraph of text used to verify automatic page "
         "orientation detection. " * 6
     )
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
-    page.insert_textbox(fitz.Rect(72, 72, 540, 720), sentence_block, fontsize=12)
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 720), sentence_block, fontsize=12)
     zoom = 300 / 72
-    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
     png_bytes = pix.tobytes("png")
     doc.close()
 
@@ -163,7 +163,7 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
     buf = io.BytesIO()
     rotated.save(buf, format="PNG")
 
-    out = fitz.open()
+    out = pymupdf.open()
     out_page = out.new_page(width=792, height=612)
     out_page.insert_image(out_page.rect, stream=buf.getvalue())
     input_path = tmp_path / "sideways_input.pdf"
@@ -213,7 +213,7 @@ def test_pdf_to_pptx_clamps_sub_minimum_font_size(tmp_path):
     # text-matrix-scaled artifact can produce a span under 1pt. Without
     # clamping, `run.font.size = Pt(0.5)` raises a raw ValueError from
     # python-pptx that would kill the entire conversion for one span.
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 100), "tiny", fontsize=0.5)
     input_path = tmp_path / "input.pdf"
@@ -222,7 +222,7 @@ def test_pdf_to_pptx_clamps_sub_minimum_font_size(tmp_path):
 
     # Confirm the fixture actually reproduces the trigger condition: the
     # extracted span size is under python-pptx's 1pt minimum.
-    check_doc = fitz.open(str(input_path))
+    check_doc = pymupdf.open(str(input_path))
     spans = [
         span
         for block in check_doc[0].get_text("dict")["blocks"]
@@ -250,7 +250,7 @@ def test_pdf_to_pptx_clamps_oversized_page_dimensions(tmp_path):
     # sides (60in x 60in = 4320pt x 4320pt, since 1pt = 1/72in) exceeds
     # that on both width and height and, without clamping, raises a raw
     # ValueError from python-pptx when setting prs.slide_width/slide_height.
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=4320, height=4320)  # 60in x 60in at 72pt/in
     page.insert_text((72, 100), "poster text", fontsize=12)
     input_path = tmp_path / "input.pdf"
@@ -290,7 +290,7 @@ def _draw_ruled_table(page, x0, y0, col_w, row_h, values):
 
 
 def test_pdf_to_xlsx_extracts_detected_table(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     _draw_ruled_table(page, 72, 100, 100, 30, [("A1", "B1"), ("A2", "B2")])
     input_path = tmp_path / "input.pdf"
@@ -310,7 +310,7 @@ def test_pdf_to_xlsx_extracts_detected_table(tmp_path):
 
 
 def test_pdf_to_xlsx_skips_pages_without_tables(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     text_page = doc.new_page(width=612, height=792)
     text_page.insert_text((72, 100), "Just plain text, no table here.", fontsize=12)
     table_page = doc.new_page(width=612, height=792)
@@ -330,7 +330,7 @@ def test_pdf_to_xlsx_skips_pages_without_tables(tmp_path):
 
 
 def test_pdf_to_xlsx_raises_when_no_tables_found(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 100), "No tables anywhere in this document.", fontsize=12)
     input_path = tmp_path / "input.pdf"
@@ -354,7 +354,7 @@ def test_pdf_to_xlsx_sanitizes_illegal_control_characters(tmp_path):
     # so this fixture exercises the real code path end-to-end rather than
     # a synthetic string. (Tried and confirmed working on the first
     # attempt — no fallback to monkeypatching find_tables() was needed.)
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     bad_cell = "A1" + chr(0x02) + "x"  # STX control char mid-string
     _draw_ruled_table(page, 72, 100, 100, 30, [(bad_cell, "B1"), ("A2", "B2")])
@@ -374,7 +374,7 @@ def test_pdf_to_xlsx_sanitizes_illegal_control_characters(tmp_path):
     # split with an inserted space/newline, control char moved to the
     # end), not a byte-for-byte passthrough. The illegal character is
     # still present either way, which is all this test depends on.
-    check_doc = fitz.open(str(input_path))
+    check_doc = pymupdf.open(str(input_path))
     extracted = check_doc[0].find_tables().tables[0].extract()
     check_doc.close()
     dirty_cell = extracted[0][0]

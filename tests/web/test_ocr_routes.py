@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 from fastapi.testclient import TestClient
 
 from web.backend.main import app
@@ -7,12 +7,12 @@ client = TestClient(app)
 
 
 def _upload_image_only_pdf(text="Route test OCR content."):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((72, 100), text, fontsize=14)
     zoom = 300 / 72
-    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
-    scanned = fitz.open()
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+    scanned = pymupdf.open()
     scanned_page = scanned.new_page(width=612, height=792)
     scanned_page.insert_image(scanned_page.rect, pixmap=pix)
     pdf_bytes = scanned.tobytes()
@@ -49,7 +49,7 @@ def test_ocr_route_rejects_encrypted_file_with_422_not_500():
     # to get a genuinely-encrypted output, then submit that output's id to
     # the OCR route (storage.resolve_file accepts any existing output's id
     # for any tool route). Before the fix, _count_pages_with_text's bare
-    # fitz.open() let PyMuPDF's exception escape unwrapped as a raw 500.
+    # pymupdf.open() let PyMuPDF's exception escape unwrapped as a raw 500.
     file_id = _upload_image_only_pdf()
     protect_response = client.post("/api/tools/protect", json={"file_id": file_id, "password": "hunter2"})
     assert protect_response.status_code == 200

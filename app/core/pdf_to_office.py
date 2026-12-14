@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import openpyxl
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from pptx import Presentation
@@ -29,7 +29,7 @@ def _clamp_emu(value: int) -> int:
 # app/core/pdf_ops.py's _base14_alias already recognizes for user-chosen
 # fonts) to real font name strings python-pptx's run.font.name expects.
 # Distinct from _base14_alias: that function turns an ALREADY-CHOSEN family
-# into a fitz-internal alias code ("helv", "hebo", ...) for page.insert_text()
+# into a pymupdf-internal alias code ("helv", "hebo", ...) for page.insert_text()
 # — not a real font name, and not something that can guess a family from a
 # raw detected font string. This module needs the latter, which didn't
 # already exist anywhere in the codebase.
@@ -80,7 +80,7 @@ def pdf_to_pptx(input_path: str, output_path: str) -> None:
             # See the identical comment in app/core/compare_pdf.py's
             # extract_page_texts for why an explicit clip=INFINITE_RECT is
             # needed here rather than the default get_text("dict").
-            blocks = page.get_textpage(clip=fitz.INFINITE_RECT()).extractDICT()["blocks"]
+            blocks = page.get_textpage(clip=pymupdf.INFINITE_RECT()).extractDICT()["blocks"]
             for block in blocks:
                 if "lines" not in block:
                     continue  # an image block, not text

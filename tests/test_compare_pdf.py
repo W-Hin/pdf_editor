@@ -2,9 +2,9 @@ from app.core.compare_pdf import diff_page_text, diff_page_visual, extract_page_
 
 
 def _make_pdf(path, rect_pos=None, texts=None):
-    import fitz
+    import pymupdf
 
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     if texts:
         y = 100
@@ -12,7 +12,7 @@ def _make_pdf(path, rect_pos=None, texts=None):
             page.insert_text((72, y), text, fontsize=14)
             y += 30
     if rect_pos:
-        page.draw_rect(fitz.Rect(*rect_pos), color=(0, 0, 1), fill=(0.8, 0.8, 1))
+        page.draw_rect(pymupdf.Rect(*rect_pos), color=(0, 0, 1), fill=(0.8, 0.8, 1))
     doc.save(str(path))
     doc.close()
 
@@ -75,18 +75,18 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
     clip, verified this session."""
     import io
 
-    import fitz
+    import pymupdf
     from PIL import Image
 
     sentence_block = (
         "This is a longer paragraph of text used to verify automatic page "
         "orientation detection. " * 6
     )
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
-    page.insert_textbox(fitz.Rect(72, 72, 540, 720), sentence_block, fontsize=12)
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 720), sentence_block, fontsize=12)
     zoom = 300 / 72
-    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
     png_bytes = pix.tobytes("png")
     doc.close()
 
@@ -95,7 +95,7 @@ def _build_rotated_ocr_pdf(tmp_path, ocr_pdf_fn):
     buf = io.BytesIO()
     rotated.save(buf, format="PNG")
 
-    out = fitz.open()
+    out = pymupdf.open()
     out_page = out.new_page(width=792, height=612)
     out_page.insert_image(out_page.rect, stream=buf.getvalue())
     input_path = tmp_path / "sideways_input.pdf"

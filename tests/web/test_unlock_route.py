@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import pikepdf
 from fastapi.testclient import TestClient
 
@@ -8,7 +8,7 @@ client = TestClient(app)
 
 
 def _make_encrypted_pdf_bytes(password="secret123", num_pages=3):
-    doc = fitz.open()
+    doc = pymupdf.open()
     for _ in range(num_pages):
         doc.new_page()
     plain_bytes = doc.tobytes()
@@ -47,7 +47,7 @@ def test_unlock_with_wrong_password_fails():
 
 
 def test_unlock_with_non_encrypted_file_passes_through_cleanly():
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page()
     plain_bytes = doc.tobytes()
     doc.close()
