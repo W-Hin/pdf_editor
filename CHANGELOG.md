@@ -5,6 +5,13 @@ and the **desktop app** (PySide6) by `PDFEditorDesktopSetup.exe` (also runnable 
 source with `python -m app.main`). Both share the same PDF engine in `app/core/`, so a
 change to the engine lands in both.
 
+## Unreleased
+
+- **PDF engine updated to PyMuPDF 2.2 (web and desktop).** Edit PDF text measures and
+  exports exactly as before.
+- **Fixed:** on PyMuPDF 2.x, PDF to Excel added an empty column between a ruled table's
+  real columns.
+
 ## 0.20.0 — 2026-12-03
 
 - **Edit PDF added text now exports exactly as you see it (web and desktop):** one layout
