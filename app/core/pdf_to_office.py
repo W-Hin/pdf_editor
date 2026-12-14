@@ -116,7 +116,11 @@ def pdf_to_xlsx(input_path: str, output_path: str) -> None:
         workbook.remove(workbook.active)  # default blank sheet — replaced by real ones below
         table_count = 0
         for page_index, page in enumerate(doc, start=1):
-            tables = page.find_tables()
+            # PyMuPDF 2.x lets its layout analyzer outline each table first
+            # (use_layout=True). On a plain ruled table that outline hugs the
+            # text, so a ruling line becomes a thin empty column - or no table
+            # is found at all. The ruled lines alone give the real grid.
+            tables = page.find_tables(use_layout=False)
             for table_index, table in enumerate(tables.tables, start=1):
                 table_count += 1
                 sheet = workbook.create_sheet(f"Page{page_index}_Table{table_index}")
