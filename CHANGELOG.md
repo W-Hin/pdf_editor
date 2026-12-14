@@ -5,7 +5,7 @@ and the **desktop app** (PySide6) by `PDFEditorDesktopSetup.exe` (also runnable 
 source with `python -m app.main`). Both share the same PDF engine in `app/core/`, so a
 change to the engine lands in both.
 
-## Unreleased
+## 0.20.1 — 2026-12-15
 
 - **PDF engine updated to PyMuPDF 2.2 (web and desktop).** Edit PDF text measures and
   exports exactly as before.
